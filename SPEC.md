@@ -65,7 +65,8 @@ P0 has the anti-guidebook; the other two come in P3.
 ## 5. Roles
 
 - **Lead teacher:** creates and tailors the project, invites co-teachers, sees everything, closes the project.
-- **Co-teacher** (decided 2026-11-21): invited by the lead teacher with an invitation link (no e-mail sending); signs in with their own
+- **Co-teacher** (decided 2026-11-21): invited by the lead teacher with an invitation link (no e-mail sending; since 2026-11-29 the
+  link works once and for 7 days, and the account that accepts it needs a confirmed e-mail address); signs in with their own
   Hub account (a free account is enough; inviting needs the lead teacher's Hub pass). Sees the project and the
   monitor, gives feedback per hand-in, scores with their own subject's criteria. Cannot edit the project, manage
   groups or students, or close it. Their scores are a separate column in the summary.
@@ -196,7 +197,8 @@ template" (a valid skeleton), at most 30 per teacher, deletable; projects starte
   `closedAt`, `deleteAt`.
 - under it: `groups/{gid}`, `students/{sid}` (nickname, group, approved devices), `joinRequests/{rid}` (functions
   only), `tasks/{tid}`, `submissions/{subId}` (milestone, group, link, reflection, contributors, teacher feedback),
-  `assessments/{aid}` (kind self/contribution/peer/teacher; rater, rated, scores, comment).
+  `assessments/{aid}` (kind self/contribution/peer/teacher; rater, rated, scores, comment). Since 2026-11-29 a teacher's
+  browser reads only the `teacher` rows; the students' rows reach teachers as counts (`plAssessProgress`) and averages (`plSummary`).
 
 ## 12. Landing page (decided 2026-11-21)
 

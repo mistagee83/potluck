@@ -75,6 +75,7 @@ export const ERRORS = {
   'owner-hub-pass': 'The lead teacher needs a Hub pass to have co-teachers.',
   'bad-invite': 'This invitation link does not work any more. Ask for a new one.',
   'own-project': 'This is your own project.',
+  'email-not-verified': 'Confirm your e-mail address first: open the link we sent you when you signed up, then open this invitation again.',
   'bad-code': 'There is no project with this code. Check the code on the board.',
   'nickname-length': 'A nickname has 2-20 characters.',
   'nickname-chars': 'Use letters, numbers, spaces, dots, dashes or underscores.',

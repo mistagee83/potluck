@@ -427,9 +427,12 @@ service cloud.firestore {
       match /feedbackStudents/{sid} {
         allow read: if plMember(pid) || (plStudentOf(pid) && sid == request.auth.token.plSid);
       }
-      // Contribution ratings are anonymous: a student reads only what they wrote.
+      // Contribution ratings are anonymous: a student reads only what they wrote, and the teachers read only
+      // the teachers' own scores (audit 2026-11-29, PL-1). What students wrote about themselves and each other
+      // reaches a teacher only as counts and averages, through plAssessProgress and plSummary.
       match /assessments/{aid} {
-        allow read: if plMember(pid) || (plStudentOf(pid) && resource.data.rater == request.auth.token.plSid);
+        allow read: if (plMember(pid) && resource.data.kind == 'teacher')
+          || (plStudentOf(pid) && resource.data.rater == request.auth.token.plSid);
       }
     }
     // Function-only: join codes, devices, invitation and exhibition hashes.

@@ -3,7 +3,7 @@
 export {
   plCreateProject, plUpdateProject, plLaunch, plAddGroup, plRenameGroup, plSetGroupBrief, plAssignStudent, plRemoveStudent,
   plDecideJoin, plFeedback, plStartAssessment, plTeacherScore, plCloseProject, plCreateInvite, plInviteInfo,
-  plAcceptInvite, plRemoveCoTeacher, plExhibition, plSummary,
+  plAcceptInvite, plRemoveCoTeacher, plExhibition, plSummary, plAssessProgress,
 } from './teacher.js';
 export {
   plJoin, plJoinStatus, plLeaveDevice, plChooseGroup, plTask, plSubmit, plAssess, plGallery, plExhibitionView,

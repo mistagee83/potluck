@@ -193,7 +193,8 @@ function openProject(pid, tab = null) {
   sub('requests', query(collection(pref, 'joinRequests'), where('status', '==', 'pending')), 'requests', (a, b) => a.createdAt - b.createdAt);
   sub('tasks', collection(pref, 'tasks'), 'tasks', (a, b) => a.order - b.order);
   sub('subs', collection(pref, 'submissions'), 'subs');
-  sub('assess', collection(pref, 'assessments'), 'assess');
+  // only the teachers' own scores: what students wrote about themselves and each other stays on the server
+  sub('assess', query(collection(pref, 'assessments'), where('kind', '==', 'teacher')), 'assess');
   sub('fbDrafts', collection(pref, 'feedbackDrafts'), 'fbDrafts');
   render();
 }
@@ -611,7 +612,7 @@ function settingsView() {
         <button class="link-btn danger" type="button" data-removeco="${esc(uid)}" ${off()}>Remove</button></li>`).join('')}</ul>` : '<p class="muted">No co-teachers yet.</p>'}
       <p class="muted">A co-teacher gives feedback on hand-ins and scores the criteria of their own subject. Co-teachers need your Hub pass; they sign in with their own free account.</p>
       ${S.inviteLink ? `<div class="field"><label for="invite-link">Invitation link</label><input id="invite-link" type="text" readonly value="${esc(S.inviteLink)}"></div>
-        <p class="row"><button class="btn sm" type="button" data-copy="invite-link">Copy</button><span class="muted small">A new link replaces the old one.</span></p>`
+        <p class="row"><button class="btn sm" type="button" data-copy="invite-link">Copy</button><span class="muted small">It works once, for 7 days. A new link replaces the old one.</span></p>`
         : `<p><button class="btn" type="button" data-invite ${off()}>Create an invitation link</button></p>`}
     </div>` : ''}
     ${p.status !== 'setup' ? `<div class="box stack"><h2>Exhibition page</h2>
@@ -642,12 +643,23 @@ function myCriteria() {
   return lead() ? P.criteriaFor(S.p.skeleton, { lead: true, coSubjects })
     : P.criteriaFor(S.p.skeleton, { lead: false, subject: S.p.coTeacherInfo?.[user.uid]?.subject });
 }
+// The students' progress comes from the server as three numbers (the rows themselves are not readable here);
+// asked again at most every 30 seconds while the Assess tab is drawn.
+let progressAt = 0;
+function loadProgress() {
+  const pid = S.pid;
+  if (!pid || (S.progress?.pid === pid && Date.now() - progressAt < 30000) || S.progressBusy === pid) return;
+  S.progressBusy = pid;
+  call('plAssessProgress', { projectId: pid })
+    .then((r) => { S.progress = { ...r, pid }; })
+    .catch(() => { if (S.progress?.pid !== pid) S.progress = { pid, self: 0, contribution: 0, peer: 0 }; })
+    .finally(() => { progressAt = Date.now(); S.progressBusy = null; if (S.pid === pid) render(); });
+}
 function assessView() {
   const crit = myCriteria();
-  const selfDone = S.assess.filter((a) => a.kind === 'self').length;
-  const contrib = S.assess.filter((a) => a.kind === 'contribution').length;
-  const peer = S.assess.filter((a) => a.kind === 'peer').length;
-  return `<p class="muted">Self-assessments ${selfDone}/${S.students.length} · teammate ratings ${contrib} · peer scores ${peer}</p>
+  loadProgress();
+  const n = S.progress?.pid === S.pid ? S.progress : null;
+  return `<p class="muted">${n ? `Self-assessments ${n.self}/${S.students.length} · teammate ratings ${n.contribution} · peer scores ${n.peer}` : 'Counting the assessments…'}</p>
     <p class="muted">You score: ${crit.map((c) => esc(c.name)).join(', ') || 'no criteria'}.</p>
     ${S.groups.map((g) => {
       const mine = S.assess.find((a) => a.kind === 'teacher' && a.rater === user.uid && a.groupId === g.id);
@@ -830,6 +842,8 @@ $app.addEventListener('submit', (e) => {
 
 // ---- start ---------------------------------------------------------------------------------------------------
 async function loadInvite(token) {
+  // the token leaves the address bar (history, bookmarks, a shared screen); it lives on in S.invite
+  try { history.replaceState(null, '', `${location.pathname}${location.search}`); } catch { /* old browser */ }
   try { S.invite = { ...(await call('plInviteInfo', { invite: token })), token }; } catch (e) { S.invite = { error: errorText(e) }; }
   render();
 }

@@ -321,11 +321,25 @@ export const plCreateInvite = callable(async (req) => {
   return { invite: `${id}.${t}` };
 });
 
+/**
+ * An invitation works once and for INVITE_DAYS days (Hub audit 2026-11-29, PL-2): it used to work for ever and
+ * for any number of people, so a forwarded or leaked link made anyone a co-teacher, with every nickname,
+ * reflection and assessment of the project.
+ */
+const INVITE_DAYS = 7;
+const inviteOk = (secret, t) => !!secret?.inviteHash && !!t && secret.inviteHash === sha256(t)
+  && Number.isFinite(secret.inviteAt) && now() - secret.inviteAt <= INVITE_DAYS * DAY;
+const splitInvite = (v) => {
+  const [pid, t] = String(v ?? '').split('.');
+  if (!/^[A-Za-z0-9]{1,40}$/.test(pid ?? '') || !t) fail('not-found', 'bad-invite');
+  return [pid, t];
+};
+
 export const plInviteInfo = callable(async (req) => {
   const me = teacher(req);
-  const [pid, t] = String(req.data?.invite ?? '').split('.');
+  const [pid, t] = splitInvite(req.data?.invite);
   const [ps, ss] = await Promise.all([projectRef(pid).get(), secretRef(pid).get()]);
-  if (!ps.exists || !ss.exists || ss.data().inviteHash !== sha256(t)) fail('not-found', 'bad-invite');
+  if (!ps.exists || !ss.exists || !inviteOk(ss.data(), t)) fail('not-found', 'bad-invite');
   const p = ps.data();
   if (p.status === STATUS.closed) fail('failed-precondition', 'status-closed');
   return {
@@ -336,20 +350,31 @@ export const plInviteInfo = callable(async (req) => {
 
 export const plAcceptInvite = callable(async (req) => {
   const me = teacher(req);
-  const [pid, t] = String(req.data?.invite ?? '').split('.');
+  const [pid, t] = splitInvite(req.data?.invite);
   const ref = projectRef(pid);
-  const [ps, ss] = await Promise.all([ref.get(), secretRef(pid).get()]);
-  if (!ps.exists || !ss.exists || ss.data().inviteHash !== sha256(t)) fail('not-found', 'bad-invite');
-  const p = ps.data();
-  needStatus(p, STATUS.setup, STATUS.running, STATUS.assessing);
-  if (p.owner === me.uid) fail('failed-precondition', 'own-project');
-  if (!subjectsOf(p).includes(req.data?.subject)) fail('invalid-argument', 'bad-subject');
-  if (!(await hubPass(p.owner))) fail('permission-denied', 'owner-hub-pass');
-  await ref.update({
-    coTeachers: FieldValue.arrayUnion(me.uid),
-    members: FieldValue.arrayUnion(me.uid),
-    [`coTeacherInfo.${me.uid}`]: { name: me.name, subject: req.data.subject, joinedAt: now() },
-    updatedAt: now(),
+  const sref = secretRef(pid);
+  // A co-teacher reads the students' data: only an account with a confirmed e-mail address (from the Auth
+  // record: the token may be older than the confirmation).
+  if (!(await auth().getUser(me.uid)).emailVerified) fail('failed-precondition', 'email-not-verified');
+  const p0 = (await ref.get()).data();
+  if (!p0) fail('not-found', 'bad-invite');
+  if (!(await hubPass(p0.owner))) fail('permission-denied', 'owner-hub-pass');
+  // One transaction: the link is checked and used up together, so two people cannot both join with it.
+  await fs().runTransaction(async (tx) => {
+    const ps = await tx.get(ref);
+    const ss = await tx.get(sref);
+    if (!ps.exists || !ss.exists || !inviteOk(ss.data(), t)) fail('not-found', 'bad-invite');
+    const p = ps.data();
+    needStatus(p, STATUS.setup, STATUS.running, STATUS.assessing);
+    if (p.owner === me.uid) fail('failed-precondition', 'own-project');
+    if (!subjectsOf(p).includes(req.data?.subject)) fail('invalid-argument', 'bad-subject');
+    tx.update(ref, {
+      coTeachers: FieldValue.arrayUnion(me.uid),
+      members: FieldValue.arrayUnion(me.uid),
+      [`coTeacherInfo.${me.uid}`]: { name: me.name, subject: req.data.subject, joinedAt: now() },
+      updatedAt: now(),
+    });
+    tx.update(sref, { inviteHash: FieldValue.delete(), inviteAt: FieldValue.delete() });
   });
   return { projectId: pid };
 });
@@ -394,6 +419,18 @@ export const plExhibition = callable(async (req) => {
   const t = token(18);
   await Promise.all([ref.update({ exhibitionUntil: until }), secretRef(id).set({ exhibitionToken: t }, { merge: true })]);
   return { on: true, until, link: `${id}.${t}` };
+});
+
+/**
+ * How many self-assessments, teammate ratings and peer scores are in (the Assess tab's progress line).
+ * The teachers' browsers no longer read these rows (Hub audit 2026-11-29, PL-1: the rules give a teacher only
+ * the teachers' own scores), so the numbers come from here; who rated whom never leaves the server.
+ */
+export const plAssessProgress = callable(async (req) => {
+  const { ref } = await teacherProject(req, req.data?.projectId);
+  const n = async (kind) => (await ref.collection('assessments').where('kind', '==', kind).count().get()).data().count;
+  const [self, contribution, peer] = await Promise.all(['self', 'contribution', 'peer'].map(n));
+  return { self, contribution, peer };
 });
 
 async function readAll(ref) {
