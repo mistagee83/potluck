@@ -20,6 +20,7 @@ export const APP_ORIGINS = [
   'https://hubbaloo.mrandrewshub.com',
   'https://wordnerd.mrandrewshub.com',
   'https://potluck.mrandrewshub.com',
+  'https://worksheep.mrandrewshub.com',
 ];
 // Helyi fejlesztés (bármely port): a kód a tanár saját gépére megy, onnan más nem éri el.
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{2,5})?$/;
@@ -30,6 +31,7 @@ export const APP_NAMES = {
   'https://hubbaloo.mrandrewshub.com': 'Hubbaloo',
   'https://wordnerd.mrandrewshub.com': 'WordNerd',
   'https://potluck.mrandrewshub.com': 'Potluck',
+  'https://worksheep.mrandrewshub.com': 'Worksheep',
 };
 
 // Az appok belépési útjai: kódot csak ezekre adunk (audit 2026-11-22, A-1). Ezek az oldalak váltják be és
@@ -41,6 +43,7 @@ export const APP_PATHS = {
   'https://hubbaloo.mrandrewshub.com': ['/', '/teacher.html', '/teacher'],
   'https://wordnerd.mrandrewshub.com': ['/', '/teacher', '/teacher.html'],
   'https://potluck.mrandrewshub.com': ['/', '/teacher.html', '/teacher'],
+  'https://worksheep.mrandrewshub.com': ['/', '/teacher.html', '/teacher'],
 };
 
 export const isLocalOrigin = (origin) => LOCAL.test(String(origin));

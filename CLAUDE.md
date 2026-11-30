@@ -89,7 +89,8 @@ One app under Mr. Andrew's EdTech Hub.
 ## Commands
 
 - Static dev server: `npm run serve` (http://localhost:5175; serves `public/` and `/engines/`)
-- Teacher page: http://localhost:5175/teacher.html (with the emulators running it shows the test-teacher button)
+- Teacher page: http://localhost:5175/teacher.html (with the emulators running it shows the test-teacher button; sign-in otherwise via the Hub's shared modal, the
+  `@potluck.test` test teachers skip its consent step on the emulators)
 - Emulators: `npm run emulators` (auth, firestore, functions; needs the Firebase CLI)
 - Unit tests: `npm test` (`node:test`, no dependencies)
 - Model in the emulator: a mock by default (free). For real calls put `PL_MOCK_MODEL=false` in

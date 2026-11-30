@@ -1,15 +1,13 @@
-// Potluck teacher page: sign-in with the Mr. Andrew's Hub account (Google or e-mail; one click from the Hub
-// with #sso=<code>), the main menu (Projects, New project, Templates, Archive, Account), setup and launch, the monitor, groups and join requests, hand-ins and
+// Potluck teacher page: sign-in with the Mr. Andrew's Hub account through the Hub's shared sign-in modal
+// (hub/auth-modal.js: Google or e-mail, account creation, consent; one click from the Hub with #sso=<code>), the main menu (Projects, New project, Templates, Archive, Account), setup and launch, the monitor, groups and join requests, hand-ins and
 // feedback, the plan, assessment, the summary and export, co-teachers and the exhibition page.
 // Reads are live Firestore listeners (rules: the project's members); every write is a pl* callable.
+import * as fa from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
 import {
-  onAuthStateChanged, signInWithPopup, signInWithRedirect, GoogleAuthProvider, signOut,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithCustomToken,
-} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
-import {
-  collection, doc, onSnapshot, query, where,
+  collection, doc, getDoc, onSnapshot, query, where,
 } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
-import { ONE_ACCOUNT_TEXT, authErrorText, isEmail, hubAccountUrl, redeemSso, takeSsoCode } from './hub/sso.js';
+import { ONE_ACCOUNT_TEXT, authErrorText, redeemSso, takeSsoCode } from './hub/sso.js';
+import { createAuthModal } from './hub/auth-modal.js';
 import { HUB_ORIGIN, avatarSrc, initialOf } from './hub/avatar.js';
 import { firebase, USE_EMULATORS } from './firebase.js';
 import { publicBaseUrl, HUB_ACCOUNT_URL } from './config.js';
@@ -27,7 +25,7 @@ const fb = firebase();
 const { D, val, clear } = drafts($app);
 
 let user; // undefined: not known yet, null: signed out
-const SI = { email: '', note: '', error: '', busy: false };
+const SI = { error: '', busy: false }; // the emulator test-teacher buttons only; the modal has its own messages
 const S = {
   view: 'projects', projects: [], pid: null, p: null, groups: [], students: [], requests: [], tasks: [], subs: [], assess: [],
   tab: null, busy: '', error: '', flash: '', invite: null, inviteLink: '', exhibitionLink: '', summary: null, handinPhase: null,
@@ -37,36 +35,19 @@ const S = {
 const subs = { home: null, project: [], account: [] };
 
 // ---- sign-in: one Hub account for every app (Hub spec "Egy fiók, közös belépés") -------------------
-const REDIRECT_INSTEAD = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'];
-async function googleSignIn() {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  try {
-    return await signInWithPopup(fb.auth, provider);
-  } catch (err) {
-    if (REDIRECT_INSTEAD.includes(err.code)) return signInWithRedirect(fb.auth, provider);
-    if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') return null;
-    throw err;
-  }
-}
+// The Hub's shared modal: Sign in / Create account, and the consent step (guard) before the teacher UI shows.
+const { onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithCustomToken } = fa;
+const readDoc = async (path) => { const s = await getDoc(doc(fb.db, path)); return s.exists() ? s.data() : null; };
+const modal = createAuthModal({
+  app: 'potluck', auth: fb.auth, fa, call: (name, data) => fb.call(name, data),
+  readUser: (uid) => readDoc(`users/${uid}`), readLegal: () => readDoc('settings/legal'),
+});
+// The emulators run only Potluck's functions (no Hub acceptConsent), so the local test teachers skip the consent step.
+const guard = (u) => (USE_EMULATORS && /@potluck\.test$/.test(u?.email ?? '') ? Promise.resolve(true) : modal.guard(u));
 async function step(fn) {
-  SI.busy = true; SI.note = ''; SI.error = ''; render();
+  SI.busy = true; SI.error = ''; render();
   try { await fn(); } catch (err) { SI.error = authErrorText(err); }
   SI.busy = false; render();
-}
-async function emailSignIn(email, password) {
-  SI.email = email;
-  if (!isEmail(email)) throw { code: 'auth/invalid-email' };
-  if (!password) throw { code: 'auth/missing-password' };
-  await signInWithEmailAndPassword(fb.auth, email, password);
-}
-async function resetPassword(email) {
-  SI.email = email;
-  if (!isEmail(email)) { SI.error = TT.signin.resetHint; return; }
-  try { await sendPasswordResetEmail(fb.auth, email); } catch (err) {
-    if (err?.code !== 'auth/user-not-found') throw err;
-  }
-  SI.note = t(TT.signin.resetSent, { email });
 }
 let ssoPending = null;
 {
@@ -249,24 +230,13 @@ const shell = (body) => `${topbar()}<div class="shell">${nav()}<main class="page
 function signInView() {
   const T = TT.signin;
   const dis = SI.busy ? 'disabled' : '';
-  const signup = hubAccountUrl({ signup: true, returnTo: `${location.origin}${location.pathname}${location.hash}` });
   return `${header()}<main class="signin">
     <div class="box signin-card">
       <h1>${esc(T.title)}</h1>
-      <p class="signin-lead">${esc(ONE_ACCOUNT_TEXT)}</p>
+      <p class="signin-lead">${esc(T.lead)} ${esc(ONE_ACCOUNT_TEXT)}</p>
       ${SI.error ? `<p class="error" role="alert">${esc(SI.error)}</p>` : ''}
-      ${SI.note ? `<p class="note" role="status">${esc(SI.note)}</p>` : ''}
-      <button class="btn primary" type="button" data-google ${dis}>${esc(T.google)}</button>
-      <p class="signin-or">${esc(T.or)}</p>
-      <form class="signin-form" data-email novalidate>
-        <div class="field"><label for="si-email">${esc(T.email)}</label>
-          <input id="si-email" type="email" name="email" autocomplete="email" inputmode="email" required value="${esc(SI.email)}"></div>
-        <div class="field"><label for="si-password">${esc(T.password)}</label>
-          <input id="si-password" type="password" name="password" autocomplete="current-password" required></div>
-        <button class="btn" type="submit" ${dis}>${esc(T.submit)}</button>
-      </form>
-      <p class="signin-links"><button class="link-btn" type="button" data-reset ${dis}>${esc(T.forgot)}</button></p>
-      <p class="signin-links">${esc(T.newHere)} <a href="${esc(signup)}">${esc(T.create)}</a></p>
+      <button class="btn primary" type="button" data-signin ${dis}>${esc(T.signIn)}</button>
+      <button class="btn" type="button" data-signup ${dis}>${esc(T.create)}</button>
     </div>
     ${USE_EMULATORS ? `<button class="btn" type="button" data-testteacher="" ${dis}>${esc(TT.testTeacher)}</button>
       <button class="btn" type="button" data-testteacher="2" ${dis}>Emulator: sign in as test teacher 2</button>` : ''}
@@ -735,8 +705,8 @@ $app.addEventListener('click', (e) => {
   const el = e.target.closest('button');
   if (!el) return;
   const d = el.dataset;
-  if ('google' in d) return step(googleSignIn);
-  if ('reset' in d) return step(() => resetPassword($app.querySelector('[data-email]').email.value.trim()));
+  if ('signin' in d) return modal.open({ mode: 'signin' });
+  if ('signup' in d) return modal.open({ mode: 'signup' });
   if ('testteacher' in d) return step(() => testTeacherSignIn(d.testteacher));
   if (ai.onClick(d)) return;
   if (admin.onClick(d)) return;
@@ -834,11 +804,7 @@ $app.addEventListener('change', (e) => {
 
 $app.addEventListener('input', (e) => ai.onInput(e.target));
 
-$app.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const f = e.target;
-  if ('email' in f.dataset) step(() => emailSignIn(f.email.value.trim(), f.password.value));
-});
+$app.addEventListener('submit', (e) => e.preventDefault());
 
 // ---- start ---------------------------------------------------------------------------------------------------
 async function loadInvite(token) {
@@ -850,14 +816,22 @@ async function loadInvite(token) {
 
 initConsent();
 render();
+let autoOpened = false; // the sign-in page opens the modal by itself once, on load
 onAuthStateChanged(fb.auth, async (u) => {
-  const next = u && !u.isAnonymous && !(await u.getIdTokenResult()).claims.plStudent ? u : null;
+  let next = u && !u.isAnonymous && !(await u.getIdTokenResult()).claims.plStudent ? u : null;
   if (!next && ssoPending && await ssoPending) return;
+  // consent check before the teacher UI (false: signed out or declined; the modal has signed out already)
+  if (next && !(await guard(next))) next = null;
+  if (next && fb.auth.currentUser?.uid !== next.uid) return; // a newer auth change is on its way
   user = next;
   subs.home?.(); subs.home = null;
   subs.account.forEach((u) => u()); subs.account = [];
-  if (!user) { closeProject(); S.view = 'projects'; render(); return; }
-  SI.email = ''; SI.note = ''; SI.error = '';
+  if (!user) {
+    closeProject(); S.view = 'projects'; render();
+    if (!autoOpened) { autoOpened = true; modal.open({ mode: new URLSearchParams(location.search).has('signup') ? 'signup' : 'signin' }); }
+    return;
+  }
+  SI.error = '';
   // Meta Pixel: one Lead per browser, on the first teacher sign-in (does nothing without a Pixel id).
   try { if (!localStorage.getItem('pl:lead')) { track('Lead', { content_name: 'Potluck teacher' }); localStorage.setItem('pl:lead', '1'); } } catch { /* storage off */ }
   watchHome();

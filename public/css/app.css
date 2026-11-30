@@ -59,9 +59,6 @@ a.choice:active { transform: translate(2px, 2px); box-shadow: var(--pl-shadow-pr
 .signin { max-width: 440px; margin: 0 auto; padding: 26px var(--pl-space) 48px; display: grid; gap: 18px; }
 .signin-card { display: grid; gap: 14px; }
 .signin-lead { color: var(--c-text-muted); }
-.signin-or { display: flex; align-items: center; gap: 10px; color: var(--c-text-muted); font-size: 13px; font-weight: 800; }
-.signin-or::before, .signin-or::after { content: ''; flex: 1; border-top: var(--pl-line-thin) solid var(--c-line); }
-.signin-form { display: grid; gap: 12px; }
 .signin-links { text-align: center; font-size: 14px; }
 
 /* lists and cards */

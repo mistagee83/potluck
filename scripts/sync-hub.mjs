@@ -1,12 +1,13 @@
 // Copies the Hub's shared pure modules into this repo (Hub docs/payments.md "Appok bekötése"):
-// credits.js and entitlements.js into engines/hub/ (server side, via sync-engines), sso.js into
-// public/js/hub/ (one Hub account, one click from the Hub). The source is D:\dev\Edtechhub\shared;
+// credits.js and entitlements.js into engines/hub/ (server side, via sync-engines), sso.js, avatar.js,
+// consent-texts.js and auth-modal.js into public/js/hub/ (one Hub account, one click from the Hub, the shared
+// sign-in modal; auth-modal.js imports ./sso.js and ./consent-texts.js). The source is D:\dev\Edtechhub\shared;
 // change them only there, then run `npm run sync:hub`. With --check it only reports (exit 1 if stale).
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const HUB = process.env.HUB_DIR ?? 'D:/dev/Edtechhub';
-const FILES = [['entitlements.js', 'engines/hub'], ['credits.js', 'engines/hub'], ['sso.js', 'public/js/hub'], ['avatar.js', 'public/js/hub']];
+const FILES = [['entitlements.js', 'engines/hub'], ['credits.js', 'engines/hub'], ['sso.js', 'public/js/hub'], ['avatar.js', 'public/js/hub'], ['consent-texts.js', 'public/js/hub'], ['auth-modal.js', 'public/js/hub']];
 const check = process.argv.includes('--check');
 const header = (f) => `// COPY of ${HUB}/shared/${f} (Mr. Andrew's EdTech Hub). Do not edit here: change the Hub's file,\n// then run \`npm run sync:hub\` in this repo.\n`;
 
