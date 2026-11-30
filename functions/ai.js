@@ -160,7 +160,8 @@ export const plIdeaSpark = callable(async (req) => {
  */
 export const plCreateFromIdea = callable(async (req) => {
   const me = teacher(req);
-  const projectId = req.data?.projectId;
+  // A page loaded before 2026-11-30 sends no id: the server picks one (that page waits for the answer as before).
+  const projectId = req.data?.projectId ?? fs().collection('plProjects').doc().id;
   if (typeof projectId !== 'string' || !/^[A-Za-z0-9]{20}$/.test(projectId)) fail('invalid-argument', 'bad-request');
   const { ok, value: idea, errors } = checkIdea(req.data?.idea);
   if (!ok) fail('invalid-argument', 'bad-input', { errors });
