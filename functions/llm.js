@@ -38,7 +38,12 @@ export const render = (template, vars) => template.replace(/\{\{(\w+)\}\}/g, (_,
  * Returns { data, usage }. Throws ModelUnavailableError for a missing model, ModelError otherwise.
  */
 export async function generateJson({ system, text, schema, thinking = 'low', mock }) {
-  if (isMock()) return { data: await mock(), usage: { mock: true } };
+  if (isMock()) {
+    // PL_MOCK_DELAY_MS (emulator only): a slow mock, to test the waiting states of the teacher page.
+    const delay = Number(process.env.PL_MOCK_DELAY_MS) || 0;
+    if (delay > 0 && process.env.FUNCTIONS_EMULATOR === 'true') await new Promise((r) => setTimeout(r, Math.min(delay, 400_000)));
+    return { data: await mock(), usage: { mock: true } };
+  }
   const key = process.env.PL_GEMINI_API_KEY;
   if (!key) throw new ModelError('PL_GEMINI_API_KEY is missing');
   const res = await fetch(API_URL, {
@@ -102,6 +107,19 @@ export function mockPart(step, sk, inputs) {
   }
   return part;
 }
+
+/** Mock idea cards: three distinct ideas in the idea form's shape. */
+export const mockSpark = (spark) => ({
+  ideas: ['guide', 'podcast', 'map'].map((kind, i) => ({
+    title: `Mock idea ${i + 1}: a ${kind}${spark?.topic ? ` about ${spark.topic.slice(0, 20)}` : ''}`,
+    challenge: `Mock: how can we help newcomers to our town (idea ${i + 1})?`,
+    productType: ['magazine', 'podcast', 'map'][i],
+    product: `Mock: each group makes a ${kind} for newcomers.`,
+    audience: 'Mock: students who are new to the school',
+    contributions: (spark?.subjects ?? []).map((s) => `${s}: mock contribution`).join('; ') || 'Mock contribution',
+    mustHave: 'Mock: interviews and a short text',
+  })),
+});
 
 export const mockFeedback = (members) => ({
   group: 'Mock feedback: your guide is useful and honest. Next time, check the language before you build the product.',

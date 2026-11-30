@@ -74,7 +74,7 @@ async function act(key, fn) {
   S.busy = ''; render();
 }
 const off = () => (S.busy ? 'disabled' : '');
-const call = (fn, data) => fb.call(fn, data);
+const call = (fn, data, options) => fb.call(fn, data, options);
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 // ---- routing ----------------------------------------------------------------------------------------------
@@ -696,7 +696,7 @@ function printPart(id) {
 
 // ---- AI parts (teacher-ai.js) ------------------------------------------------------------------------
 const ai = aiModule({
-  S, val, clear, act, call, render, tz, lead, openProject: (pid, tab) => go(projectHash(pid, tab)), closeProject, hubAccountUrl: HUB_ACCOUNT_URL,
+  S, D, val, clear, act, call, render, tz, lead, openProject: (pid, tab) => go(projectHash(pid, tab)), closeProject, hubAccountUrl: HUB_ACCOUNT_URL,
 });
 const admin = adminModule({ S, D, val, clear, act, call, render, closeProject, skeletonView });
 

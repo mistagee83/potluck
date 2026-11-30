@@ -152,3 +152,39 @@ test('criteria by hand: only criteria errors block; missing questions keep the s
   assert.deepEqual(r.errors, []);
   assert.equal(r.complete, false);
 });
+
+const IDEA_CARD = {
+  title: 'Our town in five minutes', challenge: 'What should a newcomer know about our town?', productType: 'podcast',
+  product: 'A five-minute podcast episode', audience: 'New students and their parents',
+  contributions: 'Foreign language: the script and the interviews', mustHave: 'Interview questions; spoken narration',
+};
+
+test('idea spark: inputs with an optional topic, too long refused', () => {
+  const ok = A.checkSpark({ ...INPUTS, topic: '  water  ' });
+  assert.ok(ok.ok);
+  assert.equal(ok.value.topic, 'water');
+  assert.ok(A.checkSpark(INPUTS).ok);
+  const bad = A.checkSpark({ ...INPUTS, subjects: [], topic: 'x'.repeat(A.SPARK_TOPIC_MAX + 1) });
+  assert.deepEqual(bad.errors.map((e) => e.field).sort(), ['subjects', 'topic']);
+});
+
+test('idea spark: exactly three cards, every field filled, distinct titles', () => {
+  const three = { ideas: [IDEA_CARD, { ...IDEA_CARD, title: 'A map of hidden places' }, { ...IDEA_CARD, title: 'Ask the old people' }] };
+  assert.deepEqual(A.checkSparkIdeas(three), []);
+  assert.ok(A.checkSparkIdeas({ ideas: [IDEA_CARD, IDEA_CARD] }).length > 0);
+  assert.ok(A.checkSparkIdeas({ ideas: [IDEA_CARD, { ...IDEA_CARD }, { ...IDEA_CARD, title: 'Other' }] }).some((e) => e.message.includes('own title')));
+  assert.ok(A.checkSparkIdeas({ ideas: [{ ...IDEA_CARD, productType: 'novel' }, three.ideas[1], three.ideas[2]] }).length > 0);
+  assert.ok(A.checkSparkIdeas({ ideas: [{ ...IDEA_CARD, audience: ' ' }, three.ideas[1], three.ideas[2]] }).length > 0);
+  // a card fits the idea form
+  assert.ok(A.checkIdea({ ...INPUTS, ...IDEA_CARD }).ok);
+  const m = A.toModelSchema(A.SPARK_SCHEMA);
+  assert.ok(!/maxLength|maxItems|minItems/.test(JSON.stringify(m)));
+});
+
+test('running marker: fresh blocks, old or missing does not', () => {
+  const t = 1_000_000_000;
+  assert.equal(A.isRunning({ step: 'plan', at: t - 1000 }, t), true);
+  assert.equal(A.isRunning({ step: 'plan', at: t - A.RUNNING_MS }, t), false);
+  assert.equal(A.isRunning(null, t), false);
+  assert.equal(A.isRunning({ step: 'plan' }, t), false);
+});

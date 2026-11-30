@@ -126,6 +126,8 @@ export const ERRORS = {
   'assessment-first': 'Write the assessment step first. The criteria are part of it.',
   network: 'No connection. Check the internet and try again.',
   timeout: 'This took too long. Try again.',
+  'ai-running': 'AI is still writing a step of this project. Wait for it to finish.',
+  'still-writing': 'The connection stopped waiting, but AI is still writing. The result appears here when it is ready.',
 };
 export const errorText = (e) => ERRORS[e?.reason] ?? `Something went wrong. Try again. (${e?.code ?? 'unknown'})`;
 

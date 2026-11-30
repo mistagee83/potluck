@@ -27,6 +27,12 @@ export const STEPS = Object.freeze({
 export const TAILOR_STEPS = ['plan', 'groups', 'tasks', 'assessment', 'handouts'];
 export const REQUIRED_STEPS = ['plan', 'groups', 'tasks', 'assessment']; // handouts are optional
 
+// While the model writes a step, the project carries tailor.running = { step, at }. It blocks a second
+// run (no double spend) and shows "Writing" on every open page. A marker older than RUNNING_MS is left over
+// from a function that was stopped (the function timeout is shorter) and counts as not running.
+export const RUNNING_MS = 6 * 60 * 1000;
+export const isRunning = (running, nowMs) => !!running && typeof running.at === 'number' && nowMs - running.at < RUNNING_MS;
+
 /** The price key of a step: first run, regeneration, or the special ones. */
 export function actionFor(step, { regenerate = false } = {}) {
   if (regenerate) return 'regenerate';
@@ -115,6 +121,44 @@ export function checkIdea(raw) {
     if (v[field].length > max) errors.push({ field, message: `${IDEA_LABELS[field]}: at most ${max} characters.` });
   }
   return { ok: errors.length === 0, errors, value: v };
+}
+
+// ---- idea spark: ideas for a teacher who has none yet (decided 2026-11-30) ----------------------------------
+// The model gets the class inputs and an optional topic and returns SPARK_COUNT idea cards in the shape of
+// the idea form. A card only fills the form; the teacher edits it and starts step 0 as usual.
+export const SPARK_COUNT = 3;
+export const SPARK_TOPIC_MAX = 200;
+export const SPARK_SCHEMA = obj({
+  ideas: {
+    type: 'array', minItems: SPARK_COUNT, maxItems: SPARK_COUNT,
+    items: obj({
+      title: { ...str(SK.short), description: 'a short working title, sentence case' },
+      challenge: { ...str(IDEA_FIELDS.challenge), description: 'the challenge or driving question' },
+      productType: { type: 'string', enum: PRODUCT_TYPES },
+      product: { ...str(IDEA_FIELDS.product), description: 'what each group makes, concretely' },
+      audience: { ...str(IDEA_FIELDS.audience), description: 'who sees the product' },
+      contributions: { ...str(IDEA_FIELDS.contributions), description: 'what each subject brings, one short clause per subject' },
+      mustHave: { ...str(IDEA_FIELDS.mustHave), description: 'content or skills it covers' },
+    }),
+  },
+});
+
+/** The spark form: the class inputs plus an optional topic. Returns { ok, value, errors }. */
+export function checkSpark(raw) {
+  const base = checkInputs(raw);
+  const errors = [...base.errors];
+  const topic = clean(raw?.topic);
+  if (topic.length > SPARK_TOPIC_MAX) errors.push({ field: 'topic', message: `Topic: at most ${SPARK_TOPIC_MAX} characters.` });
+  return { ok: errors.length === 0, errors, value: { ...base.value, topic } };
+}
+
+/** The model's idea cards: the schema, no empty field, distinct titles. */
+export function checkSparkIdeas(data) {
+  const errors = validate(SPARK_SCHEMA, data);
+  if (errors.length) return errors;
+  const titles = data.ideas.map((i) => i.title.trim().toLowerCase());
+  if (new Set(titles).size !== titles.length) errors.push({ path: 'ideas', message: 'every idea needs its own title and angle' });
+  return errors;
 }
 
 /** Teacher numbers written straight into the skeleton (never by the model). */

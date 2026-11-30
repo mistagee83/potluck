@@ -138,6 +138,17 @@ Step 0 (AI) fills the skeleton from it as a draft template (phases, milestones, 
 regenerates, then the same steps 1–5 run as for a template. An own idea has no hand-written base plan, so it cannot
 start without AI. A finished project can be saved as the teacher's own template (only theirs).
 
+**No idea yet (decided 2026-11-30).** Above the idea form, the teacher can ask for ideas: from the class fields and an
+optional topic, AI suggests 3 idea cards in the form's own fields (title, challenge, product type and description,
+audience, what each subject brings, required content). Picking a card fills the form; the teacher edits it and starts
+step 0 as usual. Nothing is saved until then. Price `potluck/idea-spark`.
+
+**Long AI calls (decided 2026-11-30).** An AI step can take one to two minutes. The project carries a running marker
+(`tailor.running`) while the model writes; it blocks a second run of any step and the other setup changes, and every
+open page shows "AI is writing". For an own idea the project is created at once (the browser picks its id) and
+deleted again if step 0 fails. The browser waits up to 330 s; if it stops waiting earlier, the result still arrives
+in the project.
+
 ## 9a. How the AI steps work (P2, 2026-11-21)
 
 - Code: `engines/ai.js` (pure: step parts, inputs, merge, checks, the feedback schema), `functions/ai.js`
@@ -160,6 +171,7 @@ start without AI. A finished project can be saved as the teacher's own template 
 
 | Action | Price key | Credits |
 |---|---|---|
+| Idea cards when the teacher has no idea (3 ideas) | `potluck/idea-spark` | 1 |
 | Own idea → draft template (step 0) | `potluck/from-idea` | 2 |
 | One tailoring step (1–4) | `potluck/setup-step` | 2 |
 | Regenerate one part | `potluck/regenerate` | 1 |

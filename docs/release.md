@@ -26,7 +26,7 @@ András's approval. "Chrome" = in András's own Chrome, signed in (decided 2026-
 
 ## D. Hub admin (Chrome, https://mrandrewshub.com/admin/)
 
-8. Credits → prices: `potluck/from-idea` 2, `potluck/setup-step` 2, `potluck/regenerate` 1, `potluck/handouts` 2,
+8. Credits → prices: `potluck/idea-spark` 1 (added 2026-11-30), `potluck/from-idea` 2, `potluck/setup-step` 2, `potluck/regenerate` 1, `potluck/handouts` 2,
    `potluck/final-feedback` 1.
 9. Products → new product: `slug: potluck`, `type: app`, `appUrl: https://potluck.mrandrewshub.com/teacher.html`,
    title "Potluck", tagline "Group projects where everyone brings something.", cover image (the OG image), status

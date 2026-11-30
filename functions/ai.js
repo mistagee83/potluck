@@ -7,17 +7,22 @@ import {
   callable, fail, fs, teacher, teacherProject, needStatus, hubPass, now,
 } from './common.js';
 import { spendCredits, refundCredits, CreditError } from './credits.js';
-import { generateJson, prompt, render, mockPart, mockFeedback, ModelUnavailableError, MODEL, isMock } from './llm.js';
+import { generateJson, prompt, render, mockPart, mockFeedback, mockSpark, ModelUnavailableError, MODEL, isMock } from './llm.js';
 import {
   STEPS, TAILOR_STEPS, PART_SCHEMAS, LANGUAGES, actionFor, checkInputs, checkIdea, applyInputs, blankSkeleton,
   mergePart, checkStep, partOf, editCriteria, FEEDBACK_SCHEMA, FEEDBACK_LIMITS, checkFeedback,
+  SPARK_SCHEMA, SPARK_COUNT, checkSpark, checkSparkIdeas, RUNNING_MS, isRunning,
 } from './engines/ai.js';
 import { validate } from './engines/skeleton.js';
 import { STATUS, defaultGroupNames, cleanText } from './engines/project.js';
 
 const GEMINI_KEY = defineSecret('PL_GEMINI_API_KEY');
-const AI = { secrets: [GEMINI_KEY], timeoutSeconds: 180, memory: '512MiB' };
+// A step with a repair round is two model calls of about a minute each. The browser waits a little longer
+// than this (public/js/teacher-ai.js AI_WAIT_MS) and, if it stops waiting, the result still arrives through
+// the project document: the work finishes on the server either way.
+const AI = { secrets: [GEMINI_KEY], timeoutSeconds: 300, memory: '512MiB' };
 const APP = 'potluck';
+if (RUNNING_MS <= AI.timeoutSeconds * 1000) throw new Error('RUNNING_MS must outlast the function timeout');
 
 // ---- helpers ------------------------------------------------------------------------------------------
 
@@ -103,34 +108,97 @@ export function inputsFromSkeleton(sk, groupCount = 4) {
   };
 }
 
+/**
+ * Marks a step as running in one transaction, so two clicks (or two tabs) never pay twice. Refuses with
+ * `ai-running` while another step of the project is being written.
+ */
+async function claimRun(ref, step) {
+  await fs().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (isRunning(snap.data()?.tailor?.running, now())) fail('failed-precondition', 'ai-running');
+    tx.update(ref, { 'tailor.running': { step, at: now() } });
+  });
+}
+
+// ---- idea spark --------------------------------------------------------------------------------------------
+
+/**
+ * Ideas for a teacher who has none yet: the class inputs and an optional topic in, SPARK_COUNT idea cards out
+ * (the idea form's fields). Spends `idea-spark`. Nothing is saved: a card only fills the form in the browser.
+ */
+export const plIdeaSpark = callable(async (req) => {
+  const me = teacher(req);
+  const { ok, value, errors } = checkSpark(req.data?.spark);
+  if (!ok) fail('invalid-argument', 'bad-input', { errors });
+  const v = {
+    ...vars(value, null, ''), count: SPARK_COUNT,
+    topic: value.topic ? `The teacher would like it to be about: ${value.topic}` : 'The teacher gave no topic: choose topics that fit the subjects and the age group.',
+  };
+  const out = await withCredits(me.uid, 'idea-spark', `${me.uid}/spark/${now()}`, async () => {
+    const system = render(prompt('system').template, v);
+    let text = render(prompt('spark').template, v);
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const { data, usage } = await generateJson({ system, text, schema: SPARK_SCHEMA, thinking: 'low', mock: () => mockSpark(value) });
+      console.log('pl-model', JSON.stringify({ step: 'spark', attempt, model: isMock() ? 'mock' : MODEL, promptVersion: prompt('spark').version, usage }));
+      const problems = checkSparkIdeas(data);
+      if (!problems.length) return { ideas: data.ideas };
+      console.warn('pl-model-check', 'spark', attempt, JSON.stringify(problems.slice(0, 10)));
+      text += `\n\nYour previous answer had these problems; answer again with all of them fixed:\n${problems.slice(0, 20).map((e) => `- ${e.path}: ${e.message}`).join('\n')}`;
+    }
+    throw new Error('spark checks failed twice');
+  });
+  return { ideas: out.ideas, balanceAfter: out.balanceAfter };
+}, AI);
+
 // ---- own idea --------------------------------------------------------------------------------------------
 
-/** Step 0: a new project from the idea form. Spends `from-idea`; the draft waits for the teacher's approval. */
+/**
+ * Step 0: a new project from the idea form. Spends `from-idea`; the draft waits for the teacher's approval.
+ * The browser picks the project id, and the project exists (marked as running) while the model writes, so a
+ * browser that stops waiting can still open it and see the draft arrive. If the draft fails, the project is
+ * deleted again and the credits go back.
+ */
 export const plCreateFromIdea = callable(async (req) => {
   const me = teacher(req);
+  const projectId = req.data?.projectId;
+  if (typeof projectId !== 'string' || !/^[A-Za-z0-9]{20}$/.test(projectId)) fail('invalid-argument', 'bad-request');
   const { ok, value: idea, errors } = checkIdea(req.data?.idea);
   if (!ok) fail('invalid-argument', 'bad-input', { errors });
   if (!(await hubPass(me.uid))) {
     const mine = await fs().collection('plProjects').where('owner', '==', me.uid).select('status').get();
     if (mine.docs.some((d) => d.data().status !== STATUS.closed)) fail('failed-precondition', 'one-active');
   }
-  const ref = fs().collection('plProjects').doc();
+  const ref = fs().collection('plProjects').doc(projectId);
   const blank = blankSkeleton(idea, idea);
   const extra = {
     challenge: idea.challenge, productType: idea.productType, product: idea.product, audience: idea.audience,
     contributions: idea.contributions || 'not given', mustHave: idea.mustHave || 'not given',
   };
-  const out = await withCredits(me.uid, actionFor('idea'), `${ref.id}/idea`, () => runStep('idea', blank, idea, [], '', extra));
   const inputs = { ...idea };
   for (const k of Object.keys(extra)) delete inputs[k];
   const t = now();
-  await ref.set({
-    owner: me.uid, ownerName: me.name, members: [me.uid], coTeachers: [], coTeacherInfo: {},
-    leadSubject: inputs.subjects[0], title: 'New project', templateSlug: null, source: 'idea', idea: extra,
-    skeleton: blank, status: STATUS.setup, groupMode: 'teacher', groupNames: defaultGroupNames(inputs.groupCount), due: {},
-    timeZone: typeof req.data?.timeZone === 'string' ? req.data.timeZone.slice(0, 60) : 'UTC', code: null, lastActivity: {},
-    exhibitionUntil: null, createdAt: t, updatedAt: t,
-    tailor: { inputs, done: [], stale: [], proposal: { step: 'idea', part: out.part, stale: [], at: t, cost: out.cost } },
+  try {
+    await ref.create({
+      owner: me.uid, ownerName: me.name, members: [me.uid], coTeachers: [], coTeacherInfo: {},
+      leadSubject: inputs.subjects[0], title: 'New project', templateSlug: null, source: 'idea', idea: extra,
+      skeleton: blank, status: STATUS.setup, groupMode: 'teacher', groupNames: defaultGroupNames(inputs.groupCount), due: {},
+      timeZone: typeof req.data?.timeZone === 'string' ? req.data.timeZone.slice(0, 60) : 'UTC', code: null, lastActivity: {},
+      exhibitionUntil: null, createdAt: t, updatedAt: t,
+      tailor: { inputs, done: [], stale: [], proposal: null, running: { step: 'idea', at: t } },
+    });
+  } catch (e) {
+    if (e?.code === 6) fail('already-exists', 'bad-request'); // ALREADY_EXISTS: the same id twice
+    throw e;
+  }
+  let out;
+  try {
+    out = await withCredits(me.uid, actionFor('idea'), `${ref.id}/idea`, () => runStep('idea', blank, idea, [], '', extra));
+  } catch (e) {
+    await ref.delete().catch((err) => console.error('idea project cleanup failed', ref.id, err?.message));
+    throw e;
+  }
+  await ref.update({
+    'tailor.proposal': { step: 'idea', part: out.part, stale: [], at: now(), cost: out.cost }, 'tailor.running': null, updatedAt: now(),
   });
   return { projectId: ref.id, balanceAfter: out.balanceAfter };
 }, AI);
@@ -142,6 +210,7 @@ export const plTailorInputs = callable(async (req) => {
   const { p, ref } = await teacherProject(req, req.data?.projectId, 'lead');
   needStatus(p, STATUS.setup);
   if (p.tailor?.proposal) fail('failed-precondition', 'proposal-open');
+  if (isRunning(p.tailor?.running, now())) fail('failed-precondition', 'ai-running');
   const { ok, value, errors } = checkInputs(req.data?.inputs);
   if (!ok) fail('invalid-argument', 'bad-input', { errors });
   const sk = applyInputs(p.skeleton, value);
@@ -170,10 +239,17 @@ export const plTailorStep = callable(async (req) => {
   if (p.source === 'idea' && step !== 'idea' && !done.includes('idea')) fail('failed-precondition', 'idea-first');
   const regenerate = p.tailor?.proposal?.step === step || done.includes(step);
   const note = noteOf(req.data?.note);
-  const out = await withCredits(me.uid, actionFor(step, { regenerate }), `${id}/${step}`, () => runStep(step, p.skeleton, inputs, done, note,
-    step === 'idea' ? { ...p.idea } : {}));
+  await claimRun(ref, step);
+  let out;
+  try {
+    out = await withCredits(me.uid, actionFor(step, { regenerate }), `${id}/${step}`, () => runStep(step, p.skeleton, inputs, done, note,
+      step === 'idea' ? { ...p.idea } : {}));
+  } catch (e) {
+    await ref.update({ 'tailor.running': null }).catch((err) => console.error('running marker not cleared', id, err?.message));
+    throw e;
+  }
   const proposal = { step, part: out.part, stale: out.stale, at: now(), cost: out.cost };
-  await ref.update({ 'tailor.proposal': proposal, 'tailor.inputs': inputs, 'tailor.done': done, updatedAt: now() });
+  await ref.update({ 'tailor.proposal': proposal, 'tailor.inputs': inputs, 'tailor.done': done, 'tailor.running': null, updatedAt: now() });
   return { balanceAfter: out.balanceAfter, stale: out.stale };
 }, AI);
 
@@ -183,6 +259,7 @@ export const plTailorDecide = callable(async (req) => {
   needStatus(p, STATUS.setup);
   const prop = p.tailor?.proposal;
   if (!prop) fail('failed-precondition', 'no-proposal');
+  if (isRunning(p.tailor?.running, now())) fail('failed-precondition', 'ai-running');
   if (req.data?.accept !== true) {
     await ref.update({ 'tailor.proposal': null, updatedAt: now() });
     return { ok: true };
@@ -208,6 +285,7 @@ export const plEditCriteria = callable(async (req) => {
   needStatus(p, STATUS.setup);
   // A waiting AI version of the assessment (or of step 0) would overwrite the edit when used.
   if (['assessment', 'idea'].includes(p.tailor?.proposal?.step)) fail('failed-precondition', 'proposal-open');
+  if (['assessment', 'idea'].includes(p.tailor?.running?.step) && isRunning(p.tailor.running, now())) fail('failed-precondition', 'ai-running');
   if (!p.skeleton.assessment.selfQuestions.length) fail('failed-precondition', 'assessment-first');
   const done = p.tailor?.done ?? (p.source === 'idea' ? [] : TAILOR_STEPS);
   const { criteria, errors, complete } = editCriteria(p.skeleton, req.data?.criteria, done);

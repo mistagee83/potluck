@@ -321,3 +321,47 @@ Archive, Account (+ Admin). SPEC 7a.
   joins by hand. App Check waits for its own session (Hub audit K-5).
 - Deploy order: Hub `firestore:rules` + `firestore:indexes`, then `functions:potluck`, then `main` (the two new
   messages in `public/js/ui.js`).
+
+## After launch – long AI calls and ideas for a teacher without one (2026-11-30)
+
+**Problem (live, 2026-11-30 18:59)**: "Draft my project" showed "This took too long. Try again." The function log:
+the model answered after 70.6 s (2,081 thinking + 1,265 output tokens). The browser's callable had no timeout set,
+and the Firebase SDK gives up after 70 s; the function itself (180 s) went on, saved the draft and spent the credits,
+but the teacher saw only the error. A teacher with no idea at all had no way in except the templates.
+
+**Decisions (András, 2026-11-30)**: the full fix (the result reaches the project even if the browser stops
+waiting), and an idea generator before the idea form. Price and card count were not answered: built with the
+proposed 1 credit (`potluck/idea-spark`) and 3 cards (`SPARK_COUNT`), both one-line changes.
+
+**Built**
+- `engines/ai.js`: `RUNNING_MS`, `isRunning`; `SPARK_SCHEMA` (3 cards in the idea form's fields), `checkSpark`
+  (class inputs + topic ≤ 200), `checkSparkIdeas` (schema, distinct titles).
+- `functions/ai.js`: AI callables 300 s. `tailor.running = { step, at }` set in a transaction (`claimRun`) before
+  the spend and cleared with the result or the failure; a second run, new numbers, deciding, editing the criteria
+  and launching are refused with `ai-running` meanwhile. `plCreateFromIdea` takes a browser-made project id, creates
+  the project at once (running step 0) and deletes it again if the draft fails. New `plIdeaSpark` (prompt
+  `functions/prompts/spark.md` v1, low thinking, one repair round, nothing saved).
+- `functions/llm.js`: `mockSpark`; `PL_MOCK_DELAY_MS` (emulator only) for a slow mock.
+- Teacher page: AI calls wait 330 s; if the browser stops waiting, the idea opens its project and a step says
+  "AI is still writing" instead of an error. Step rows show "AI is writing", other buttons are off. The idea page:
+  Your class first, then "No idea yet?" (topic, Suggest ideas, 3 cards, "Use this idea" fills the form), then the
+  idea form.
+- SPEC 8 and 9 (price row), `docs/release.md` step 8, CLAUDE.md (mock delay).
+
+**Verified**
+- `npm test`: 46 pass (3 new: spark inputs, spark cards, running marker).
+- Emulator, mock model, built-in browser: 3 cards (1 credit), a card filled every idea field; step 0 with a 25 s
+  mock delay, page reloaded mid-call: the project was in the list with "AI is writing", the draft arrived by itself,
+  2 credits spent once. Plan step: "AI is writing" on the row, all step buttons and Save off; a second step and new
+  numbers sent straight to the functions meanwhile were refused (`ai-running`); the plan arrived, 2 credits.
+  Cards at 375 px: no sideways scroll.
+
+**Not tested**
+- The real model (`gemini-3.8-flash`) for the spark prompt: card quality and speed unknown.
+- A failing step 0 (project deleted, credits back): the mock never fails.
+- A real browser timeout after 330 s; the live address.
+
+**Before it works live**
+- Hub admin → Credits: the `potluck/idea-spark` price row (until then the button shows "not available yet").
+- `firebase deploy --only functions:potluck` and `main`, with András's approval.
+- A project left over from tonight's failed attempt may be in the live list as "New project" with a waiting draft.

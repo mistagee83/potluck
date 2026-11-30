@@ -7,7 +7,7 @@ import {
 } from './common.js';
 import { templateFor } from './templates.js';
 import { validateSkeleton } from './engines/skeleton.js';
-import { TAILOR_STEPS, launchProblems } from './engines/ai.js';
+import { TAILOR_STEPS, launchProblems, isRunning } from './engines/ai.js';
 import { inputsFromSkeleton } from './ai.js';
 import {
   STATUS, GROUP_MODES, LIMITS, DAY, RETENTION_DAYS, EXHIBITION_DAYS, DATE_RE, makeCode, cleanText,
@@ -134,6 +134,7 @@ export const plLaunch = callable(async (req) => {
   const { p, ref, id } = await teacherProject(req, req.data?.projectId, 'lead');
   needStatus(p, STATUS.setup);
   if (p.tailor?.proposal) fail('failed-precondition', 'proposal-open');
+  if (isRunning(p.tailor?.running, now())) fail('failed-precondition', 'ai-running');
   const problems = launchProblems(p.skeleton);
   if (Object.keys(problems).length) fail('failed-precondition', 'plan-incomplete', { steps: Object.keys(problems) });
   const missing = linkMilestones(p.skeleton).filter((ph) => !p.due?.[ph.id]);
