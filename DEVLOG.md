@@ -367,3 +367,23 @@ proposed 1 credit (`potluck/idea-spark`) and 3 cards (`SPARK_COUNT`), both one-l
   `teacher-ai.js` has the spark), Hub admin → Credits: `potluck/idea-spark` = 1 (checked in `settings/credits`).
 - Not clicked through on the live address. A project left over from the failed attempt may be in the live list as
   "New project" with a waiting draft.
+
+## After launch – fields marked where the check fails (2026-11-30)
+
+**Problem (András, live)**: "Suggest ideas" kept answering "Give 1-3 subjects (Subject 1 at least)." The subject
+was typed into the topic field; Subject 1 is in Your class above, and nothing showed which field was meant.
+
+**Decision (András, 2026-11-30)**: a field that must be filled is marked on the field itself.
+
+**Built** (`public/js/teacher-ai.js`, `public/css/app.css`)
+- The class inputs, the idea form and the spark topic are checked in the browser before any call (`checkSpark`,
+  `checkIdea`, `checkInputs` from `engines/ai.js`; the server checks again). A refused field gets a red outline,
+  the message under it (`aria-invalid`, `aria-describedby`); the page scrolls to the first one and puts the
+  cursor in it. Typing in it takes the mark off. Server refusals with field errors are shown the same way.
+- The spark box says it uses the subjects in Your class ("fill in Subject 1 there first"); the topic hint says a
+  topic is not a subject.
+
+**Verified**: `npm test` 46 pass. Emulator, built-in browser: Suggest ideas with Subject 1 empty → no call,
+Subject 1 red with the message, page scrolled up, cursor in it; typing removed the mark; the cards came; an
+emptied challenge field was marked the same way on "Draft my project".
+**Not tested**: the tailoring inputs ("Save these numbers") in the browser (same code path); phone width.

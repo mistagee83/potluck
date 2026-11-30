@@ -3,7 +3,9 @@
 // and the page; this module renders its parts and handles its buttons.
 import { esc, markdown, errorText } from './ui.js';
 import { balance } from '/engines/hub/credits.js';
-import { STEPS, TAILOR_STEPS, LANGUAGES, actionFor, launchProblems, IDEA_FIELDS, SPARK_TOPIC_MAX, isRunning } from '/engines/ai.js';
+import {
+  STEPS, TAILOR_STEPS, LANGUAGES, actionFor, launchProblems, IDEA_FIELDS, SPARK_TOPIC_MAX, isRunning, checkInputs, checkIdea, checkSpark,
+} from '/engines/ai.js';
 import { PRODUCT_TYPES, CEFR } from '/engines/skeleton.js';
 
 const STEP_HELP = {
@@ -47,30 +49,69 @@ export function aiModule(ctx) {
       <a href="${esc(ctx.hubAccountUrl)}" target="_blank" rel="noopener">Get credits or a Hub pass</a></p>`;
   }
 
+  // ---- field errors: marked on the field itself (red outline, the message under it) ---------------------------
+  // An error names a field of the check (engines/ai.js); these are the inputs that show it, the first one
+  // carries the message.
+  const FIELD_INPUTS = { subjects: ['subject0'], groupSize: ['sizeMin', 'sizeMax'], ages: ['ageMin', 'ageMax'] };
+  const inputsOf = (field) => FIELD_INPUTS[field] ?? [field];
+  const MARKED_INPUTS = new Set([
+    'subject0', 'groupCount', 'sizeMin', 'sizeMax', 'amount', 'unit', 'lessonMinutes', 'ageMin', 'ageMax', 'cefr', 'language', 'context',
+    'topic', 'productType', ...Object.keys(IDEA_FIELDS),
+  ]);
+  const errorFor = (key) => (S.fieldErrors ?? []).find((e) => inputsOf(e.field).includes(key));
+  /** { cls, attrs, msg } for the input `key` (without prefix) of the form with this prefix. */
+  function mark(prefix, key) {
+    const e = errorFor(key);
+    if (!e) return { cls: '', attrs: '', msg: '' };
+    const first = inputsOf(e.field)[0] === key;
+    const id = `${prefix}${key}-err`;
+    return {
+      cls: ' invalid',
+      attrs: ` aria-invalid="true"${first ? ` aria-describedby="${id}"` : ''}`,
+      msg: first ? `<span class="field-error" id="${id}">${esc(e.message)}</span>` : '',
+    };
+  }
+  /** After a refused check: bring the first marked field into view and put the cursor in it. */
+  function focusFirstError() {
+    setTimeout(() => {
+      const el = document.querySelector('[aria-invalid="true"]');
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
+    }, 50);
+  }
+  /** A check in the browser before any call (the server checks the same again). */
+  function refuse(errors, at) {
+    S.fieldErrors = errors; S.fieldErrorsAt = at; S.error = ''; S.flash = '';
+    render(); focusFirstError();
+  }
+
   // ---- class inputs (shared by the idea form and tailoring) -------------------------------------------------
   function inputsFields(prefix, cur) {
     const v = (k, d) => val(`${prefix}${k}`, cur?.[k] ?? d);
     const subjects = cur?.subjects ?? [];
-    const sel = (k, opts, d) => `<select id="${prefix}${k}" data-k="${prefix}${k}">${opts.map(([value, label]) => `<option value="${esc(value)}" ${String(v(k, d)) === String(value) ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
-    const num = (k, label, d, min, max) => `<div class="field"><label for="${prefix}${k}">${label}</label><input id="${prefix}${k}" type="number" min="${min}" max="${max}" data-k="${prefix}${k}" value="${esc(v(k, d))}"></div>`;
+    const field = (k, label, control) => {
+      const m = mark(prefix, k);
+      return `<div class="field${m.cls}"><label for="${prefix}${k}">${label}</label>${control(m.attrs)}${m.msg}</div>`;
+    };
+    const sel = (k, label, opts, d) => field(k, label, (a) => `<select id="${prefix}${k}" data-k="${prefix}${k}"${a}>${opts.map(([value, text]) => `<option value="${esc(value)}" ${String(v(k, d)) === String(value) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select>`);
+    const num = (k, label, d, min, max) => field(k, label, (a) => `<input id="${prefix}${k}" type="number" min="${min}" max="${max}" data-k="${prefix}${k}" value="${esc(v(k, d))}"${a}>`);
     return `<div class="grid2">
-        ${[0, 1, 2].map((i) => `<div class="field"><label for="${prefix}subject${i}">Subject ${i + 1}${i ? ' (optional)' : ''}</label>
-          <input id="${prefix}subject${i}" type="text" maxlength="40" data-k="${prefix}subject${i}" value="${esc(val(`${prefix}subject${i}`, subjects[i] ?? ''))}"></div>`).join('')}
+        ${[0, 1, 2].map((i) => field(`subject${i}`, `Subject ${i + 1}${i ? ' (optional)' : ''}`, (a) => `<input id="${prefix}subject${i}" type="text" maxlength="40" data-k="${prefix}subject${i}" value="${esc(val(`${prefix}subject${i}`, subjects[i] ?? ''))}"${a}>`)).join('')}
       </div>
       <div class="grid2">
         ${num('groupCount', 'Number of groups', 4, 1, 12)}
         ${num('sizeMin', 'Smallest group', 3, 2, 8)}
         ${num('sizeMax', 'Largest group', 4, 2, 8)}
         ${num('amount', 'How long', 4, 1, 60)}
-        <div class="field"><label for="${prefix}unit">in</label>${sel('unit', [['lessons', 'lessons'], ['weeks', 'weeks']], 'lessons')}</div>
+        ${sel('unit', 'in', [['lessons', 'lessons'], ['weeks', 'weeks']], 'lessons')}
         ${num('lessonMinutes', 'Minutes per lesson', 45, 30, 120)}
         ${num('ageMin', 'Youngest students (age)', 14, 6, 19)}
         ${num('ageMax', 'Oldest students (age)', 17, 6, 19)}
-        <div class="field"><label for="${prefix}cefr">Language level (if a language is assessed)</label>${sel('cefr', [['', 'none'], ...CEFR.map((c) => [c, c])], '')}</div>
-        <div class="field"><label for="${prefix}language">Language of the students’ texts</label>${sel('language', Object.entries(LANGUAGES), 'en')}</div>
+        ${sel('cefr', 'Language level (if a language is assessed)', [['', 'none'], ...CEFR.map((c) => [c, c])], '')}
+        ${sel('language', 'Language of the students’ texts', Object.entries(LANGUAGES), 'en')}
       </div>
-      <div class="field"><label for="${prefix}context">Anything about your class or town the plan should use (optional)</label>
-        <textarea id="${prefix}context" rows="2" maxlength="400" data-k="${prefix}context">${esc(v('context', ''))}</textarea></div>`;
+      ${field('context', 'Anything about your class or town the plan should use (optional)', (a) => `<textarea id="${prefix}context" rows="2" maxlength="400" data-k="${prefix}context"${a}>${esc(v('context', ''))}</textarea>`)}`;
   }
   function readInputs(prefix, cur) {
     const v = (k, d) => val(`${prefix}${k}`, cur?.[k] ?? d);
@@ -83,12 +124,22 @@ export function aiModule(ctx) {
       context: v('context', ''),
     };
   }
-  const fieldErrors = () => (S.fieldErrors?.length ? `<ul class="error">${S.fieldErrors.map((e) => `<li>${esc(e.message)}</li>`).join('')}</ul>` : '');
+  // The messages sit under the fields; here only a pointer to them (fields with no input of their own are listed).
+  const fieldErrors = () => {
+    const errors = S.fieldErrors ?? [];
+    if (!errors.length) return '';
+    const loose = errors.filter((e) => !MARKED_INPUTS.has(inputsOf(e.field)[0]));
+    return `<p class="error marked-note" role="alert">Check the fields marked in red above.</p>${loose.length ? `<ul class="error">${loose.map((e) => `<li>${esc(e.message)}</li>`).join('')}</ul>` : ''}`;
+  };
 
   // ---- idea form ----------------------------------------------------------------------------------------------
   function ideaView() {
-    const area = (k, label, rows = 2, hint = '') => `<div class="field"><label for="idea-${k}">${label}</label>${hint ? `<span class="muted small">${hint}</span>` : ''}
-      <textarea id="idea-${k}" rows="${rows}" maxlength="${IDEA_FIELDS[k]}" data-k="idea-${k}">${esc(val(`idea-${k}`))}</textarea></div>`;
+    const area = (k, label, rows = 2, hint = '') => {
+      const m = mark('idea-', k);
+      return `<div class="field${m.cls}"><label for="idea-${k}">${label}</label>${hint ? `<span class="muted small">${hint}</span>` : ''}
+      <textarea id="idea-${k}" rows="${rows}" maxlength="${IDEA_FIELDS[k]}" data-k="idea-${k}"${m.attrs}>${esc(val(`idea-${k}`))}</textarea>${m.msg}</div>`;
+    };
+    const pt = mark('idea-', 'productType');
     return `<h1>Start from <span class="hl">your idea</span></h1>
       <p class="muted">Fill in what you know. AI drafts the plan, and you approve or change each step.</p>
       ${creditsLine()}
@@ -96,8 +147,8 @@ export function aiModule(ctx) {
       ${sparkBox()}
       <div class="box stack" id="idea-form"><h2>The idea</h2>
         ${area('challenge', 'The challenge or driving question', 2, 'For example: what does a new student from abroad really need to know?')}
-        <div class="field"><label for="idea-productType">What the groups make</label>
-          <select id="idea-productType" data-k="idea-productType">${PRODUCT_TYPES.map((p) => `<option ${val('idea-productType', 'presentation') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div class="field${pt.cls}"><label for="idea-productType">What the groups make</label>
+          <select id="idea-productType" data-k="idea-productType"${pt.attrs}>${PRODUCT_TYPES.map((p) => `<option ${val('idea-productType', 'presentation') === p ? 'selected' : ''}>${p}</option>`).join('')}</select>${pt.msg}</div>
         ${area('product', 'Describe the product', 2)}
         ${area('audience', 'Who sees it', 1)}
         ${area('contributions', 'What each subject should bring (optional)', 2)}
@@ -112,6 +163,7 @@ export function aiModule(ctx) {
   /** No idea yet: AI suggests a few ideas for the class above; one of them fills the idea form. */
   function sparkBox() {
     const ideas = S.sparkIdeas ?? [];
+    const topic = mark('idea-', 'topic');
     const card = (x, i) => `<li class="spark-idea stack">
         <h3>${esc(x.title)}</h3>
         <p class="dq">${esc(x.challenge)}</p>
@@ -121,9 +173,9 @@ export function aiModule(ctx) {
         <p><button class="btn sm" type="button" data-usespark="${i}" ${off()}>${S.sparkUsed === i ? 'In the form below' : 'Use this idea'}</button></p>
       </li>`;
     return `<div class="box stack" id="spark"><h2>No idea yet?</h2>
-      <p class="muted">AI suggests three project ideas for the class above. The one you pick fills in the form below, and you can change all of it.</p>
-      <div class="field"><label for="idea-topic">A topic or theme (optional)</label><span class="muted small">For example: water, our town, healthy food, the 1980s.</span>
-        <input id="idea-topic" type="text" maxlength="${SPARK_TOPIC_MAX}" data-k="idea-topic" value="${esc(val('idea-topic'))}"></div>
+      <p class="muted">AI suggests three project ideas for your class. It uses the subjects and numbers in Your class above, so fill in Subject 1 there first. The idea you pick fills in the form below, and you can change all of it.</p>
+      <div class="field${topic.cls}"><label for="idea-topic">A topic or theme (optional)</label><span class="muted small">For example: water, our town, healthy food, the 1980s. Not a subject: subjects go in Your class.</span>
+        <input id="idea-topic" type="text" maxlength="${SPARK_TOPIC_MAX}" data-k="idea-topic" value="${esc(val('idea-topic'))}"${topic.attrs}>${topic.msg}</div>
       ${S.fieldErrorsAt === 'spark' ? fieldErrors() : ''}
       <p class="row"><button class="btn sm" type="button" data-spark ${off()} ${canPay('idea-spark') ? '' : 'disabled'}>${ideas.length ? 'Suggest other ideas' : 'Suggest ideas'}</button>
         <span class="muted small">${esc(costLabel('idea-spark'))}</span></p>
@@ -265,6 +317,21 @@ export function aiModule(ctx) {
   }
   /** Typing in the editor: rows live in S.critEdit (rows are added and removed, so not in the drafts). */
   function onInput(el) {
+    // Typing in a marked field takes its mark off (the check runs again on the next click).
+    if (el.getAttribute?.('aria-invalid') === 'true') {
+      const e = errorFor(String(el.id ?? '').replace(/^(idea-|ti-)/, ''));
+      if (e) {
+        S.fieldErrors = S.fieldErrors.filter((x) => x !== e);
+        for (const k of inputsOf(e.field)) {
+          for (const node of document.querySelectorAll(`#idea-${k}, #ti-${k}`)) {
+            node.removeAttribute('aria-invalid'); node.removeAttribute('aria-describedby');
+            const f = node.closest('.field');
+            f?.classList.remove('invalid'); f?.querySelector('.field-error')?.remove();
+          }
+        }
+        if (!S.fieldErrors.some((x) => MARKED_INPUTS.has(inputsOf(x.field)[0]))) document.querySelectorAll('.marked-note').forEach((n) => n.remove());
+      }
+    }
     const path = el.dataset?.ce;
     if (!path || !S.critEdit) return;
     const [i, field, j] = path.split('.');
@@ -299,11 +366,13 @@ export function aiModule(ctx) {
   }
 
   // ---- buttons ---------------------------------------------------------------------------------------------------
-  const errorsFrom = (e, at = '') => { S.fieldErrors = e?.details?.errors ?? e?.errors ?? []; S.fieldErrorsAt = at; };
+  const errorsFrom = (e, at = '') => { S.fieldErrors = e?.details?.errors ?? e?.errors ?? []; S.fieldErrorsAt = at; if (S.fieldErrors.length) focusFirstError(); };
   const leaveIdeaForm = (projectId) => { clear('idea-'); S.sparkIdeas = null; S.sparkUsed = null; ctx.openProject(projectId, 'setup'); };
   function onClick(d) {
     if ('spark' in d) {
       const spark = { ...readInputs('idea-', { subjects: [] }), topic: val('idea-topic') };
+      const check = checkSpark(spark);
+      if (!check.ok) { refuse(check.errors, 'spark'); return true; }
       act('spark', async () => {
         S.fieldErrors = [];
         try {
@@ -327,6 +396,8 @@ export function aiModule(ctx) {
       const inputs = readInputs('idea-', { subjects: [] });
       const idea = { ...inputs, productType: val('idea-productType', 'presentation') };
       for (const k of Object.keys(IDEA_FIELDS)) idea[k] = val(`idea-${k}`);
+      const check = checkIdea(idea);
+      if (!check.ok) { refuse(check.errors, 'idea'); return true; }
       const projectId = newProjectId();
       act('idea', async () => {
         S.fieldErrors = [];
@@ -342,10 +413,13 @@ export function aiModule(ctx) {
       return true;
     }
     if ('saveinputs' in d) {
+      const inputs = readInputs('ti-', S.p.tailor?.inputs);
+      const check = checkInputs(inputs);
+      if (!check.ok) { refuse(check.errors, 'inputs'); return true; }
       act('inputs', async () => {
         S.fieldErrors = [];
         try {
-          const r = await call('plTailorInputs', { projectId: S.pid, inputs: readInputs('ti-', S.p.tailor?.inputs) });
+          const r = await call('plTailorInputs', { projectId: S.pid, inputs });
           clear('ti-'); S.flash = r.stale?.length ? `Saved. Needs a new version: ${r.stale.map((s) => STEPS[s].label).join(', ')}.` : 'Saved.';
         } catch (e) { errorsFrom(e); throw e; }
       });

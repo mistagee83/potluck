@@ -166,6 +166,10 @@ details.box > .stack, details.box > .md { margin-top: 12px; }
 .step-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-top: var(--pl-line-thin) dashed var(--c-line); }
 .step-row:first-child { border-top: 0; }
 .proposal { background: var(--c-claimed); }
+/* A field the check refused: red ink outline, pale red fill, the message under it */
+.field.invalid input, .field.invalid select, .field.invalid textarea { border-color: var(--c-error-ink); background: var(--c-error-bg); outline: 2px solid var(--c-error-ink); outline-offset: 1px; }
+.field.invalid > label { color: var(--c-error-ink); }
+.field-error { color: var(--c-error-ink); font-weight: 800; font-size: 14px; }
 .spark-ideas { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .spark-idea { border: var(--pl-line-thin) solid var(--c-line); border-radius: var(--pl-radius-small); padding: 12px 14px; align-content: start; }
 .spark-idea .dq { font-style: italic; }
