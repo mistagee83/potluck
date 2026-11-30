@@ -111,6 +111,7 @@ teachers also arrive with custom tokens). Students get no `users/{uid}` document
 ### 7a. Teacher page menu (decided 2026-11-22)
 
 Sign-in (2026-11-30): the Hub's shared sign-in modal (`public/js/hub/auth-modal.js`, copied by `npm run sync:hub`):
+The Hub's shared account menu (2026-11-30, `public/js/hub/account-menu.js`) sits in the top right corner of the teacher header: the avatar (`users/{uid}.avatar`, live), "Credits and Hub pass" (the Account page), the Hub account and settings, and the only "Sign out", which ends on the landing page `/`.
 Sign in / Create account (Google or e-mail, the e-mail sign-up works here too) and, before the teacher UI shows,
 the consent check (`modal.guard`) against the Hub's `settings/legal`. Signed out, the page shows a short card with
 Sign in / Create account and opens the modal on load. Students (custom token, no e-mail) never see it.

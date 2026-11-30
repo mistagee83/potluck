@@ -10,7 +10,6 @@ export const TT = {
     home: 'About Potluck',
   },
   testTeacher: 'Emulator: sign in as the test teacher',
-  signOut: 'Sign out',
   loading: 'Loading',
   templatesTitle: 'Templates',
   lessons: '{n} lessons',

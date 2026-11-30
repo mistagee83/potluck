@@ -8,7 +8,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
 import { ONE_ACCOUNT_TEXT, authErrorText, redeemSso, takeSsoCode } from './hub/sso.js';
 import { createAuthModal } from './hub/auth-modal.js';
-import { HUB_ORIGIN, avatarSrc, initialOf } from './hub/avatar.js';
+import { mountAccountMenu } from './hub/account-menu.js';
 import { firebase, USE_EMULATORS } from './firebase.js';
 import { publicBaseUrl, HUB_ACCOUNT_URL } from './config.js';
 import { TT } from './text.js';
@@ -127,7 +127,7 @@ window.addEventListener('hashchange', () => { if (user) applyRoute(parseRoute())
 function watchAccount() {
   subs.account.forEach((u) => u());
   subs.account = [
-    onSnapshot(doc(fb.db, 'users', user.uid), (s) => { S.credits = s.data()?.credits ?? {}; S.entitlements = s.data()?.entitlements ?? {}; S.avatar = s.data()?.avatar ?? null; render(); }, () => {}),
+    onSnapshot(doc(fb.db, 'users', user.uid), (s) => { S.credits = s.data()?.credits ?? {}; S.entitlements = s.data()?.entitlements ?? {}; S.avatar = s.data()?.avatar ?? null; account?.menu.setAvatar(S.avatar); render(); }, () => {}),
     onSnapshot(query(collection(fb.db, 'plTemplates'), where('owner', '==', ''), where('status', '==', 'live')), (s) => {
       S.templates = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); render();
     }, () => {}),
@@ -192,17 +192,33 @@ const todayIso = () => P.isoDay(Date.now(), S.p?.timeZone || tz());
 const joinUrl = (code) => `${publicBaseUrl()}/join.html?code=${code}`;
 const MS_CHIP = { done: ['Handed in', 'ok'], late: ['Late', 'bad'], due: ['Due today', 'warn'], open: ['Open', ''], class: ['In class', ''] };
 
-// The Hub avatar before the name (the image comes from the Hub); an unknown id or none = the initial.
-function avatarHtml() {
-  const src = avatarSrc(S.avatar, HUB_ORIGIN);
-  return src
-    ? `<img class="avatar" src="${esc(src)}" alt="" width="28" height="28">`
-    : `<span class="avatar avatar-initial" aria-hidden="true">${esc(initialOf(user.displayName, user.email))}</span>`;
+// The Hub's shared account menu (2026-11-30; ./hub/account-menu.js, a copy of the Hub's shared/account-menu.js):
+// the avatar in the top right corner (users/{uid}.avatar, live; none = the initial), the teacher's name and e-mail,
+// "Your account" here, the Hub account and settings, and the only "Sign out", which ends on the landing page (/).
+// Made once per teacher; render() rewrites the page, so the same element is moved into each new header.
+let account = null; // { uid, host, menu }
+function mountMenu() {
+  if (account?.uid === user.uid) return;
+  unmountMenu();
+  const host = document.createElement('div');
+  host.className = 'account-slot';
+  const menu = mountAccountMenu(host, {
+    user, avatar: S.avatar, landingUrl: '/',
+    items: [{ label: 'Credits and Hub pass', onClick: () => go('#/account') }],
+    signOut: () => { closeProject(); S.view = 'projects'; return signOut(fb.auth); },
+  });
+  account = { uid: user.uid, host, menu };
+}
+function unmountMenu() { account?.menu.destroy(); account = null; }
+function placeMenu() {
+  const slot = $app.querySelector('[data-account-slot]');
+  if (!slot || !account) return;
+  const focused = account.host.contains(document.activeElement) ? document.activeElement : null;
+  slot.replaceWith(account.host);
+  focused?.focus();
 }
 
-function topbar() {
-  return header(`${avatarHtml()}<span class="who">${esc(user.email ?? user.displayName ?? '')}</span>`);
-}
+const topbar = () => '<header class="topbar"><a class="logo" href="/">Potluck</a><span data-account-slot></span></header>';
 
 // ---- main menu: a bottom bar on phones, a left column on wide screens -------------------------------------
 const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -346,8 +362,7 @@ function accountView() {
   return `${errorLine()}<h1>Your account</h1>
     <div class="box stack"><h2>Signed in</h2>
       <p>${esc(user.displayName ? `${user.displayName} · ${user.email ?? ''}` : user.email ?? '')}</p>
-      <p class="muted small">${esc(ONE_ACCOUNT_TEXT)}</p>
-      <p><button class="btn" type="button" data-signout>${esc(TT.signOut)}</button></p></div>
+      <p class="muted small">${esc(ONE_ACCOUNT_TEXT)} Sign out from the menu under your picture, top right.</p></div>
     <div class="box stack"><h2>Credits and Hub pass</h2>
       <p><strong>${b.unlimited ? 'Unlimited credits' : `${b.total} credit${b.total === 1 ? '' : 's'}`}</strong> <span class="muted">· AI steps use credits: fitting a project to your class and the written feedback at the end.</span></p>
       <p>${pass ? 'Your Hub pass is active. You can run several projects at once, invite co-teachers and save your own templates.'
@@ -678,6 +693,7 @@ function render() {
   keepFocus($app, () => {
     $app.innerHTML = !user ? signInView() : S.view === 'project' ? projectView() : shell((MENU_VIEWS[S.view] ?? projectsView)());
   });
+  placeMenu();
 }
 const MENU_VIEWS = {
   projects: projectsView, new: newView, newTemplates: newTemplatesView, templates: templatesView, archive: archiveView, account: accountView,
@@ -702,6 +718,7 @@ const admin = adminModule({ S, D, val, clear, act, call, render, closeProject, s
 
 // ---- events ------------------------------------------------------------------------------------------------
 $app.addEventListener('click', (e) => {
+  if (e.target.closest('.account-slot')) return; // the account menu handles its own clicks
   const el = e.target.closest('button');
   if (!el) return;
   const d = el.dataset;
@@ -715,7 +732,6 @@ $app.addEventListener('click', (e) => {
     return act('deltemplate', () => call('plDeleteTemplate', { id: d.deltemplate }));
   }
   if ('savetemplate' in d) return act('savetemplate', async () => { await call('plSaveAsTemplate', { projectId: S.pid, title: val('tplTitle', S.p.title) }); clear('tplTitle'); S.flash = 'Saved. It is under Templates in the menu.'; });
-  if ('signout' in d) { closeProject(); S.view = 'projects'; history.replaceState(null, '', `${location.pathname}${location.search}`); return signOut(fb.auth); }
   if ('home' in d) return go('#/projects');
   if (d.open) { S.invite = null; return go(projectHash(d.open)); }
   if (d.tab) { S.tab = d.tab; S.error = ''; S.flash = ''; setHash(); render(); return window.scrollTo(0, 0); }
@@ -827,11 +843,13 @@ onAuthStateChanged(fb.auth, async (u) => {
   subs.home?.(); subs.home = null;
   subs.account.forEach((u) => u()); subs.account = [];
   if (!user) {
+    unmountMenu();
     closeProject(); S.view = 'projects'; render();
     if (!autoOpened) { autoOpened = true; modal.open({ mode: new URLSearchParams(location.search).has('signup') ? 'signup' : 'signin' }); }
     return;
   }
   SI.error = '';
+  mountMenu();
   // Meta Pixel: one Lead per browser, on the first teacher sign-in (does nothing without a Pixel id).
   try { if (!localStorage.getItem('pl:lead')) { track('Lead', { content_name: 'Potluck teacher' }); localStorage.setItem('pl:lead', '1'); } } catch { /* storage off */ }
   watchHome();
