@@ -361,7 +361,9 @@ proposed 1 credit (`potluck/idea-spark`) and 3 cards (`SPARK_COUNT`), both one-l
 - A failing step 0 (project deleted, credits back): the mock never fails.
 - A real browser timeout after 330 s; the live address.
 
-**Before it works live**
-- Hub admin → Credits: the `potluck/idea-spark` price row (until then the button shows "not available yet").
-- `firebase deploy --only functions:potluck` and `main`, with András's approval.
-- A project left over from tonight's failed attempt may be in the live list as "New project" with a waiting draft.
+**Live (András's approval, 2026-11-30)**
+- `plCreateFromIdea` also accepts a call without a project id (pages opened before the update).
+- `firebase deploy --only functions:potluck`, `main` fast-forwarded to `dev` (Cloudflare build checked: the live
+  `teacher-ai.js` has the spark), Hub admin → Credits: `potluck/idea-spark` = 1 (checked in `settings/credits`).
+- Not clicked through on the live address. A project left over from the failed attempt may be in the live list as
+  "New project" with a waiting draft.
