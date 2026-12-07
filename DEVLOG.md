@@ -417,6 +417,16 @@ a spectacular show. SPEC 9b.
 - Fixed while testing: the draw page redrew on every poll (closed the settings panel); it now redraws only on a change.
 
 **Not tested**: scanning the QR code with a real phone (no QR reader in the built-in browser; the encoder is
-checked against the standard's values); full screen on a projector; the sounds by ear; the live site (not deployed).
+checked against the standard's values); full screen on a projector; the sounds by ear.
+
+**Live (2026-12-07, András's approval)**: `firebase deploy --only functions:potluck` (7 new plDraw*, the rest
+updated), then `dev` merged into `main` (Cloudflare Pages). Checked: `/draw` and the new scripts are served, the live
+`plDrawJoin` refuses a wrong code with `bad-draw-code`. A full draw on the live site was not run by us.
+(The first deploy attempts failed: the network here reset connections to `cloudfunctions.googleapis.com` and
+`runtimeconfig.googleapis.com`; the CLI reports this as "Cloud Runtime Config is experiencing issues".)
+
+**Fix (András, live)**: a draw could not be stopped before saving: "Delete it now" showed only on saved draws. It
+now shows in every state (Joining, Drawn, Saved); the server already allowed it. Checked on the emulator: a draw
+deleted while joining, back to the list.
 Local note: on this machine the Firestore emulator needs `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=D:/tmp-jdk`
 (the user temp path has a space, Java's socket set-up fails there).

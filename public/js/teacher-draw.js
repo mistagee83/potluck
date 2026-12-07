@@ -146,10 +146,12 @@ export function drawModule(ctx) {
     const head = `<div class="row head draw-head"><h1>${esc(d.title)}</h1><span class="row">${chip(d.status)}
         <button class="btn sm" type="button" data-drawfull>${document.fullscreenElement ? 'Exit full screen' : 'Full screen'}</button>
         <a class="btn sm" href="#/draw">All draws</a></span></div>`;
+    // deleting works in every state: the code stops working, the phones stop showing the draw
+    const foot = `<p class="muted small">This draw is deleted on ${esc(fmtDate(d.expiresAt))}. <button class="link-btn danger" type="button" data-drawdelete ${off()}>Delete it now</button></p>`;
     if (d.status === 'open') {
       return `${head}${joinPanel(d)}
         <details class="box no-print" data-drawsettingsbox ${R.settingsOpen ? 'open' : ''}><summary>Team settings</summary><div class="stack">${settingsFields(d)}
-          <p><button class="btn sm" type="button" data-drawsettings ${off()}>Save the settings</button></p></div></details>`;
+          <p><button class="btn sm" type="button" data-drawsettings ${off()}>Save the settings</button></p></div></details>${foot}`;
     }
     if (d.status === 'drawn') {
       return `${head}<p class="muted">Only you see these teams. Move a student with the list next to their name, draw again, or save to show the teams on the phones.</p>
@@ -157,13 +159,12 @@ export function drawModule(ctx) {
         <div class="row draw-actions"><button class="btn primary" type="button" data-drawsave ${off()}>Save and show on the phones</button>
           <button class="btn" type="button" data-drawrun ${off()}>Draw again</button>
           <button class="btn" type="button" data-drawreplay ${off()}>Play the show again</button>
-          <button class="link-btn" type="button" data-drawreopen ${off()}>Let more students join</button></div>`;
+          <button class="link-btn" type="button" data-drawreopen ${off()}>Let more students join</button></div>${foot}`;
     }
     return `${head}<p class="note">Saved. Every phone shows its team.</p>
       ${teamCards(d, false)}
       <p class="row"><button class="btn" type="button" data-drawreplay ${off()}>Play the show again</button></p>
-      ${attachBox(d)}
-      <p class="muted small">This draw is deleted on ${esc(fmtDate(d.expiresAt))}. <button class="link-btn danger" type="button" data-drawdelete ${off()}>Delete it now</button></p>`;
+      ${attachBox(d)}${foot}`;
   }
 
   // ---- the show --------------------------------------------------------------------------------------------------
@@ -193,7 +194,7 @@ export function drawModule(ctx) {
     if ('drawreopen' in d) { action('drawreopen', { action: 'reopen' }); return true; }
     if ('drawsave' in d) { action('drawsave', { action: 'save' }).then(() => { S.flash = ''; }); return true; }
     if ('drawdelete' in d) {
-      if (!confirm('Delete this draw? The phones stop showing the teams. Projects keep the teams you put in them.')) return true;
+      if (!confirm('Delete this draw? The code stops working and the phones stop showing it. Projects keep the teams you put in them.')) return true;
       act('drawdelete', async () => { await call('plDrawAction', { drawId: R.id, action: 'delete' }); go('#/draw'); });
       return true;
     }
