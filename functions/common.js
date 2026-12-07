@@ -1,10 +1,11 @@
 // Shared server helpers: Firebase handles, refusals with a reason, caller checks, project access.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { hasAccess } from './engines/hub/entitlements.js';
+import { BAD_CODES_PER_HOUR } from './engines/project.js';
 
 if (!getApps().length) initializeApp();
 let firestore = null;
@@ -88,3 +89,24 @@ export async function studentToken(pid, sid) {
 }
 
 export const now = () => Date.now();
+
+// ---- guessing join codes (Hub security audit K-7) ---------------------------------------------------------
+// The caller's address: Google appends the real client address as the LAST X-Forwarded-For entry (the
+// start can be written by the client). Kept only as a salted hash, per hour, in plLimits (function-only;
+// the Hub's Firestore TTL on expiresAt removes the rows). Project codes and draw codes share the counter.
+function badCodeRef(req) {
+  const xff = req.rawRequest?.headers?.['x-forwarded-for'];
+  const ip = String(Array.isArray(xff) ? xff.join(',') : xff ?? '').split(',').map((s) => s.trim()).filter(Boolean).pop()
+    || req.rawRequest?.ip || 'unknown';
+  const hour = new Date(now()).toISOString().slice(0, 13);
+  return fs().doc(`plLimits/code-${sha256(`${hour}|${ip}`).slice(0, 40)}`);
+}
+/**
+ * Refuses an address that has tried BAD_CODES_PER_HOUR wrong codes this hour. Returns { miss() } to count a
+ * wrong code. Right codes are not counted, so a whole class can join from one network.
+ */
+export async function codeGuessGate(req) {
+  const ref = badCodeRef(req);
+  if (((await ref.get()).data()?.count ?? 0) >= BAD_CODES_PER_HOUR) fail('resource-exhausted', 'too-many-tries');
+  return { miss: () => ref.set({ count: FieldValue.increment(1), expiresAt: Timestamp.fromMillis(now() + 2 * 3600 * 1000) }, { merge: true }) };
+}

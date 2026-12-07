@@ -14,5 +14,9 @@ export {
 export {
   plAdminTemplates, plAdminImportBuiltins, plAdminUpload, plAdminSetTemplate, plSaveAsTemplate, plDeleteTemplate,
 } from './templates.js';
+// Team draw (stand-alone, SPEC 9b): teacher, students without accounts, putting a draw into a project.
+export {
+  plDrawCreate, plDrawList, plDrawGet, plDrawAction, plDrawAttach, plDrawJoin, plDrawStatus,
+} from './draw.js';
 // The one scheduled function: closes projects left idle for 180 days (Hub security audit K-7).
 export { plCleanup } from './cleanup.js';

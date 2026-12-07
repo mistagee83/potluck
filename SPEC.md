@@ -122,6 +122,7 @@ After sign-in the teacher page has a main menu: a bottom bar on phones, a left c
   with a link to the Archive.
 - **New project** (`#/new`): three ways in: from a template (`#/new/templates`), from my templates
   (`#/templates`), from my idea (`#/new/idea`, section 8).
+- **Team draw** (`#/draw`, `#/draw/<id>`): the stand-alone team draw (section 9b).
 - **Templates** (`#/templates`): the teacher's own templates (Hub pass), start or delete.
 - **Archive** (`#/archive`): closed projects with the closing and deletion dates.
 - **Account** (`#/account`): who is signed in, credits, Hub pass, link to the Hub account, sign-out.
@@ -167,6 +168,34 @@ in the project.
   emulator uses a mock model unless `PL_MOCK_MODEL=false` (e.g. in `functions/.env.local`, gitignored).
 - Final feedback: `feedbackDrafts/{group}` (teachers only) → approved texts in `feedback/{group}` (the group's
   students read it) and `feedbackStudents/{sid}` (only that student). All get `deleteAt` at closing.
+
+## 9b. Team draw (decided 2026-12-07)
+
+A stand-alone draw, independent of projects: any signed-in teacher, no Hub pass, no AI, no credits.
+- **Teacher** (`#/draw`): a new draw with an optional name and "Number of teams" (2-12) or "Students per team"
+  (2-15), team names optional (the rest are "Team n"). The draw page shows the join address, a 6-character code
+  (same alphabet as project codes, never the same as a live project code) and a QR code of
+  `/draw.html?code=…` (`engines/qr.js`, our own encoder, no dependency), and the names as they arrive; a wrong name
+  can be removed. "Full screen" hides the menu for the projector.
+- **Students** (`/draw.html`, from the QR code): code + nickname (the project nickname rules), no account. One
+  entry per device; the same device with another nickname renames its entry. Then the phone waits.
+- **Draw**: balanced random teams (sizes differ by at most one; `engines/draw.js`, randomness on the server), shown
+  as a show over the page: the names shake in a pot during 3-2-1, fly one by one into their team cards, faster and
+  faster, then confetti and a short fanfare (Web Audio, can be turned off; "Skip"; "reduce motion" shows the
+  result at once). The result is a preview only the teacher sees: move a student to another team, draw again, or
+  let more students join. **Save** fixes the teams; every phone then turns its card over and shows its team.
+- **Into a project** (saved draws; lead teacher; project setting up or running): setting up: the teams become the
+  project's groups (number and names). Running: team 1 goes into the first group, team 2 into the second, extra teams
+  become new groups (with their boards). Students already in the project with a nickname from the draw move to their
+  team's group (claimed tasks are released, as with a manual move); the others land in their group when they join
+  the project with the same nickname (`plSecrets/{pid}.preassign`, read by `plJoin`). The latest draw put into a
+  project replaces the earlier one there.
+- **Data**: `plDraws/{id}` (owner, code, settings, status `open`|`drawn`|`saved`, teams by entrant id, the project
+  it went into, `expiresAt`) with `entrants/{eid}` (nickname, key, device hash), `plDrawCodes/{code}`. Deleted 24 hours
+  after the draw was made (daily `plCleanup`). At most 10 draws per teacher in 24 hours, 60 students per draw.
+  Browsers never read these collections: the teacher's page and the phones poll callables (`plDrawCreate`,
+  `plDrawList`, `plDrawGet`, `plDrawAction`, `plDrawAttach`, `plDrawJoin`, `plDrawStatus`), so the Hub's rules need
+  no new block. Wrong draw codes count towards the same hourly limit as wrong project codes.
 
 ## 9. Access and credits (decided 2026-11-21)
 

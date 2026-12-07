@@ -19,6 +19,7 @@ import { adminModule } from './admin.js';
 import { initConsent, track } from './pixel.js';
 import * as P from '/engines/project.js';
 import { aiModule } from './teacher-ai.js';
+import { drawModule } from './teacher-draw.js';
 
 const $app = document.getElementById('app');
 const fb = firebase();
@@ -78,15 +79,16 @@ const call = (fn, data, options) => fb.call(fn, data, options);
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 // ---- routing ----------------------------------------------------------------------------------------------
-// #/projects, #/new, #/new/templates, #/new/idea, #/templates, #/archive, #/account, #/admin, #/p/<id>/<tab>.
+// #/projects, #/new, #/new/templates, #/new/idea, #/draw, #/draw/<id>, #/templates, #/archive, #/account, #/admin, #/p/<id>/<tab>.
 // Older links still work: #p=<projectId>&tab=<tab>; #invite=<token> is the co-teacher invitation.
-const VIEWS = ['projects', 'new', 'templates', 'archive', 'account', 'admin'];
+const VIEWS = ['projects', 'new', 'draw', 'templates', 'archive', 'account', 'admin'];
 function parseRoute(hash = location.hash) {
   const raw = hash.slice(1);
   if (raw.startsWith('/')) {
     const [a = '', b = '', c = ''] = raw.slice(1).split('/').map((x) => { try { return decodeURIComponent(x); } catch { return ''; } });
     if (a === 'p' && b) return { view: 'project', pid: b, tab: c || null };
     if (a === 'new' && b === 'idea') return { view: 'idea' };
+    if (a === 'draw' && b) return { view: 'drawOne', drawId: b };
     if (a === 'new' && b === 'templates') return { view: 'newTemplates' };
     return { view: VIEWS.includes(a) ? a : 'projects' };
   }
@@ -97,6 +99,7 @@ function parseRoute(hash = location.hash) {
 const projectHash = (pid, tab) => `#/p/${encodeURIComponent(pid)}${tab ? `/${tab}` : ''}`;
 function hashFor() {
   if (S.view === 'project' && S.pid) return projectHash(S.pid, S.tab);
+  if (S.view === 'drawOne' && S.drawId) return `#/draw/${encodeURIComponent(S.drawId)}`;
   return { idea: '#/new/idea', newTemplates: '#/new/templates' }[S.view] ?? `#/${S.view}`;
 }
 /** Keeps the address in step with the view without a new history entry (tab switches, corrections). */
@@ -111,12 +114,15 @@ function go(hash) {
 function applyRoute(r) {
   S.error = ''; S.flash = '';
   if (r.view === 'project') {
+    draws.leave();
     if (S.pid === r.pid) { if (!S.p || tabsFor(S.p).includes(r.tab)) S.tab = r.tab ?? S.tab; setHash(); render(); } else openProject(r.pid, r.tab);
   } else {
     if (S.pid) closeProject();
     S.view = r.view;
     if (r.view === 'idea') S.fieldErrors = [];
     if (r.view === 'admin') admin.open();
+    S.drawId = r.drawId ?? null;
+    if (r.view === 'draw' || r.view === 'drawOne') draws.open(S.drawId); else draws.leave();
     setHash(); render();
   }
   window.scrollTo(0, 0);
@@ -229,9 +235,10 @@ const ICON = {
   archive: svg('<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/>'),
   account: svg('<circle cx="12" cy="8" r="4"/><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>'),
   admin: svg('<path d="M12 3l7 4v5c0 4-3 7.5-7 9-4-1.5-7-5-7-9V7z"/>'),
+  draw: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="16" cy="8" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8" cy="16" r="1.2" fill="currentColor"/><circle cx="16" cy="16" r="1.2" fill="currentColor"/>'),
 };
-const NAV = [['projects', 'Projects'], ['new', 'New project'], ['templates', 'Templates'], ['archive', 'Archive'], ['account', 'Account']];
-const SECTION_OF = { project: 'projects', idea: 'new', newTemplates: 'new' };
+const NAV = [['projects', 'Projects'], ['new', 'New project'], ['draw', 'Team draw'], ['templates', 'Templates'], ['archive', 'Archive'], ['account', 'Account']];
+const SECTION_OF = { project: 'projects', idea: 'new', newTemplates: 'new', drawOne: 'draw' };
 function nav() {
   const cur = SECTION_OF[S.view] ?? S.view;
   const items = S.isAdmin ? [...NAV, ['admin', 'Admin']] : NAV;
@@ -698,6 +705,7 @@ function render() {
 const MENU_VIEWS = {
   projects: projectsView, new: newView, newTemplates: newTemplatesView, templates: templatesView, archive: archiveView, account: accountView,
   idea: () => `${errorLine()}${ai.ideaView()}`, admin: () => `${errorLine()}${flashLine()}${admin.view()}`,
+  draw: () => `${errorLine()}${draws.listView()}`, drawOne: () => `${errorLine()}${draws.oneView()}`,
 };
 
 function printPart(id) {
@@ -715,6 +723,7 @@ const ai = aiModule({
   S, D, val, clear, act, call, render, tz, lead, openProject: (pid, tab) => go(projectHash(pid, tab)), closeProject, hubAccountUrl: HUB_ACCOUNT_URL,
 });
 const admin = adminModule({ S, D, val, clear, act, call, render, closeProject, skeletonView });
+const draws = drawModule({ S, D, val, clear, act, call, render, go, publicBaseUrl, uid: () => user?.uid });
 
 // ---- events ------------------------------------------------------------------------------------------------
 $app.addEventListener('click', (e) => {
@@ -727,6 +736,7 @@ $app.addEventListener('click', (e) => {
   if ('testteacher' in d) return step(() => testTeacherSignIn(d.testteacher));
   if (ai.onClick(d)) return;
   if (admin.onClick(d)) return;
+  if (draws.onClick(d)) return;
   if (d.deltemplate) {
     if (!confirm('Delete this template? Projects started from it stay as they are.')) return;
     return act('deltemplate', () => call('plDeleteTemplate', { id: d.deltemplate }));
@@ -811,6 +821,7 @@ $app.addEventListener('click', (e) => {
 });
 
 $app.addEventListener('change', (e) => {
+  if (draws.onChange(e.target)) return;
   const sid = e.target.dataset?.assign;
   if (sid) act('assign', () => call('plAssignStudent', { projectId: S.pid, sid, groupId: e.target.value || null }));
   if (e.target.dataset?.k === 'gcount') render();

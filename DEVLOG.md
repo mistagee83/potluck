@@ -387,3 +387,36 @@ was typed into the topic field; Subject 1 is in Your class above, and nothing sh
 Subject 1 red with the message, page scrolled up, cursor in it; typing removed the mark; the cards came; an
 emptied challenge field was marked the same way on "Draft my project".
 **Not tested**: the tailoring inputs ("Save these numbers") in the browser (same code path); phone width.
+
+## After launch – team draw (2026-12-07)
+
+**Decision (András, 2026-12-07)**: a stand-alone team draw, independent of projects: students join with a QR code,
+the teacher sees the result first and saves it; a saved draw can be put into a project; the draw itself should be
+a spectacular show. SPEC 9b.
+
+**Built**
+- `engines/draw.js` (team count by number or size, balanced random teams, moving a member, where teams go in a
+  project) and `engines/qr.js` (QR encoder: byte mode, versions 1-10, L/M/Q/H, Reed-Solomon, the eight masks with
+  the penalty score, SVG). Tests in `tests/draw.test.mjs`.
+- `functions/draw.js`: `plDrawCreate`, `plDrawList`, `plDrawGet`, `plDrawAction` (settings, kick, run, move,
+  reopen, save, delete), `plDrawAttach`, `plDrawJoin`, `plDrawStatus`; `deleteExpiredDraws` in `plCleanup`.
+  `plJoin` puts a pre-assigned nickname into its group. The wrong-code limit moved to `common.js`
+  (`codeGuessGate`), shared by project and draw codes; `writeGroup` is exported for new groups.
+- Teacher page: menu item Team draw (`public/js/teacher-draw.js`), the show (`public/js/draw-show.js`, a layer over
+  the page so live re-renders never touch it), phone page `public/draw.html` + `js/draw-join.js`, styles in
+  `app.css`, team colour roles in `base.css`, `_headers` for `/draw`.
+
+**Verified**
+- `npm test`: all pass, including the QR checks against the standard (the HELLO WORLD 1-M Reed-Solomon example,
+  format and version bits, capacities).
+- Emulator, built-in browser: new draw → code and QR; 14 students joined by script and one from a phone-sized tab;
+  duplicate nickname from another device and a wrong code refused; draw → the show (countdown, flights, confetti);
+  moving a student; save → the phone flipped its card to the right team. Into a running project: 2 new groups, the
+  student already there moved, their claimed task released, a later `plJoin` with a draw nickname landed in its
+  group. Into a project setting up: its group names became the team names.
+- Fixed while testing: the draw page redrew on every poll (closed the settings panel); it now redraws only on a change.
+
+**Not tested**: scanning the QR code with a real phone (no QR reader in the built-in browser; the encoder is
+checked against the standard's values); full screen on a projector; the sounds by ear; the live site (not deployed).
+Local note: on this machine the Firestore emulator needs `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=D:/tmp-jdk`
+(the user temp path has a space, Java's socket set-up fails there).

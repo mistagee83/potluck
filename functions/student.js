@@ -2,11 +2,11 @@
 // the board, hand-ins, self/contribution/peer assessment, the gallery. Plus the public exhibition page.
 import { FieldValue } from 'firebase-admin/firestore';
 import {
-  callable, fail, fs, studentProject, needStatus, projectRef, secretRef, sha256, now, studentToken, Timestamp,
+  callable, fail, fs, studentProject, needStatus, projectRef, secretRef, sha256, now, studentToken, codeGuessGate,
 } from './common.js';
 import {
   STATUS, TASK_STATUS, LIMITS, normalizeCode, CODE_RE, cleanNickname, nicknameKey, nicknameError, cleanLink,
-  cleanText, productPhase, BAD_CODES_PER_HOUR,
+  cleanText, productPhase,
 } from './engines/project.js';
 
 const DEVICE_RE = /^[A-Za-z0-9_-]{16,100}$/;
@@ -18,17 +18,6 @@ const str = (v, max) => {
   return t;
 };
 const devRef = (pid, sid) => fs().doc(`plDevices/${pid}_${sid}`);
-
-// The caller's address: Google appends the real client address as the LAST X-Forwarded-For entry (the
-// start can be written by the client). Kept only as a salted hash, per hour, in plLimits (function-only;
-// the Hub's Firestore TTL on expiresAt removes the rows).
-function badCodeRef(req) {
-  const xff = req.rawRequest?.headers?.['x-forwarded-for'];
-  const ip = String(Array.isArray(xff) ? xff.join(',') : xff ?? '').split(',').map((s) => s.trim()).filter(Boolean).pop()
-    || req.rawRequest?.ip || 'unknown';
-  const hour = new Date(now()).toISOString().slice(0, 13);
-  return fs().doc(`plLimits/code-${sha256(`${hour}|${ip}`).slice(0, 40)}`);
-}
 
 // ---- join -----------------------------------------------------------------------------------------------
 
@@ -46,11 +35,10 @@ export const plJoin = callable(async (req) => {
   if (!DEVICE_RE.test(deviceId)) fail('invalid-argument', 'bad-device');
   // Guessing codes (Hub security audit K-7): after BAD_CODES_PER_HOUR wrong codes from one address, that
   // address waits until the next hour. Right codes are not counted, so a whole class can join from one network.
-  const tries = badCodeRef(req);
-  if (((await tries.get()).data()?.count ?? 0) >= BAD_CODES_PER_HOUR) fail('resource-exhausted', 'too-many-tries');
+  const tries = await codeGuessGate(req);
   const cs = await fs().doc(`plCodes/${code}`).get();
   if (!cs.exists) {
-    await tries.set({ count: FieldValue.increment(1), expiresAt: Timestamp.fromMillis(now() + 2 * 3600 * 1000) }, { merge: true });
+    await tries.miss();
     fail('not-found', 'bad-code');
   }
   const pid = cs.data().projectId;
@@ -68,8 +56,11 @@ export const plJoin = callable(async (req) => {
     if (found.empty) {
       if (ps.data().status !== STATUS.running) fail('failed-precondition', 'joining-closed');
       if (joined >= LIMITS.studentsPerProject) fail('resource-exhausted', 'project-full');
+      // A team draw put into this project (functions/draw.js): the nickname from the draw goes straight to its group.
+      const planned = (await tx.get(secretRef(pid))).data()?.preassign?.[key] ?? null;
+      const groupId = planned && (await tx.get(pref.collection('groups').doc(planned))).exists ? planned : null;
       const sref = pref.collection('students').doc();
-      tx.set(sref, { nickname, key, groupId: null, joinedAt: now() });
+      tx.set(sref, { nickname, key, groupId, joinedAt: now() });
       tx.set(devRef(pid, sref.id), { projectId: pid, sid: sref.id, devices: [deviceHash] });
       return { sid: sref.id };
     }

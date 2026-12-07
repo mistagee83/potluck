@@ -121,7 +121,7 @@ async function uniqueCode(pid) {
 
 // Groups get the template's angles (groups.briefs) in turn; the teacher can change a group's angle.
 const angleFor = (skeleton, i) => (skeleton.groups.briefs.length ? skeleton.groups.briefs[i % skeleton.groups.briefs.length].id : null);
-function writeGroup(batch, pref, groupId, name, order, skeleton) {
+export function writeGroup(batch, pref, groupId, name, order, skeleton) {
   batch.set(pref.collection('groups').doc(groupId), { name, order, briefId: angleFor(skeleton, order), createdAt: now() });
   for (const t of tasksForGroup(skeleton, groupId)) {
     const { id, ...task } = t;

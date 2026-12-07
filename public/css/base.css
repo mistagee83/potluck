@@ -15,6 +15,13 @@
   --c-tag: var(--pl-honey);
   --c-error-bg: var(--pl-blush);
   --c-error-ink: var(--pl-tomato-deep);
+  /* team draw: team cards and confetti take turns through the picnic colours (text on them is always ink) */
+  --c-team-honey: var(--pl-honey);
+  --c-team-lettuce: var(--pl-lettuce);
+  --c-team-butter: var(--pl-butter);
+  --c-team-blush: var(--pl-blush);
+  --c-team-cream: var(--pl-cream);
+  --c-team-white: var(--pl-white);
   color-scheme: light;
 }
 

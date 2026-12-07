@@ -16,6 +16,10 @@
   X-Robots-Tag: noindex
 /exhibit.html
   X-Robots-Tag: noindex
+/draw.html
+  X-Robots-Tag: noindex
+/draw
+  X-Robots-Tag: noindex
 /exhibit
   X-Robots-Tag: noindex
 /dev/*
@@ -28,6 +32,8 @@
 /join
   Cache-Control: no-cache
 /exhibit
+  Cache-Control: no-cache
+/draw
   Cache-Control: no-cache
 /*.js
   Cache-Control: no-cache
