@@ -24,7 +24,7 @@ export function privacyConsentHtml({ href = '/privacy' } = {}) {
     + `registration and for managing my account as described in it. ${privacyLink(href)}`;
 }
 export function termsConsentHtml({ href = '/terms', privacyHref = '/privacy' } = {}) {
-  return `I accept the <a href="${href}" target="_blank" rel="noopener">Terms of Use</a>. ${privacyLink(privacyHref)}`;
+  return `I accept the <a href="${href}" target="_blank" rel="noopener">Terms and Conditions</a>. ${privacyLink(privacyHref)}`;
 }
 
 // ── Verziók ──────────────────────────────────────────────────────────────────────────────────────────
@@ -54,5 +54,5 @@ export function consentMissing(consent, legal) {
 export const everAccepted = (consent) => CONSENT_KINDS.some((k) => isLegalVersion(consent?.[k]?.version));
 
 // Az app, ahonnan az elfogadás jött (a naplóba). Ismeretlen → 'hub'.
-export const CONSENT_APPS = Object.freeze(['hub', 'writing-review', 'qotd', 'hubbaloo', 'potluck', 'wordnerd', 'worksheep']);
+export const CONSENT_APPS = Object.freeze(['hub', 'writing-review', 'qotd', 'hubbaloo', 'potluck', 'wordnerd', 'worksheep', 'xplanatorium']);
 export const cleanConsentApp = (a) => (CONSENT_APPS.includes(a) ? a : 'hub');

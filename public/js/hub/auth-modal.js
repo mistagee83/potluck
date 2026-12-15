@@ -246,7 +246,7 @@ export function createAuthModal({
   function consentHtml() {
     const c = consentCtx;
     const intro = c?.update
-      ? 'We have updated our Privacy Policy or our Terms of Use. Please read them and accept them to keep using your account.'
+      ? 'We have updated our Privacy Policy or our Terms and Conditions. Please read them and accept them to keep using your account.'
       : 'One more step: please accept these to use your account.';
     return `
       <h2 id="mah-auth-h">Before you continue</h2>
@@ -401,7 +401,9 @@ export function createAuthModal({
   }
 
   async function sendAccept(user, p) {
-    await call('acceptConsent', { privacy: p.privacy, terms: p.terms, app });
+    // a regisztráció forrása (utm_*, src, oldal) – a szerver csak friss fióknál, egyszer menti (signupSource)
+    const source = { search: location.search.slice(0, 600), page: location.pathname.slice(0, 120) };
+    await call('acceptConsent', { privacy: p.privacy, terms: p.terms, app, source });
     if (p.newsletter) {
       call('setNewsletter', { subscribed: true, source: 'signup' }).catch((err) => console.warn('setNewsletter', err?.message));
     }
